@@ -380,6 +380,72 @@ function resolveUploadPaths(args) {
   return { args: { ...a, files } };
 }
 // The files an upload call may carry, normalised to bare base64, or { error }.
+// ── cookie export ─────────────────────────────────────────────────────────────
+// claude_safari_cookies_export hands a local tool (google-photos-mcp reads a
+// Netscape cookies.txt) the signed-in cookies of a few Google hosts. The MCP
+// child writes them to a file and answers with names and counts only: a
+// cookie value in a tool result would sit in the model's transcript and every
+// archive of it. The extension holds the same allowlist and refuses a remote
+// hub; the hub refuses the tool when it is bound off loopback.
+const COOKIE_EXPORT_DOMAINS = new Set(["google.com", "photos.google.com", "photos.fife.usercontent.google.com"]);
+const cookieRoot = () => path.join(os.homedir(), ".local", "state");
+
+// The output must land in an existing directory under the root (after every
+// symlink is followed), as a new file or a regular one: not a link someone
+// planted to point the write elsewhere, and never a synced folder.
+function resolveCookieOut(out, root = cookieRoot()) {
+  if (typeof out !== "string" || !path.isAbsolute(out)) return { error: "cookies_export: `out` must be an absolute path" };
+  let realRoot, dir;
+  try { realRoot = fs.realpathSync(root); } catch (e) { return { error: "cookies_export: the state root " + root + " does not exist" }; }
+  try { dir = fs.realpathSync(path.dirname(out)); } catch (e) {
+    return { error: "cookies_export: the directory of " + out + " does not exist" };
+  }
+  if (!fs.statSync(dir).isDirectory()) return { error: "cookies_export: " + path.dirname(out) + " is not a directory" };
+  if (dir !== realRoot && !dir.startsWith(realRoot + path.sep)) {
+    return { error: "cookies_export: `out` must be under " + root };
+  }
+  const target = path.join(dir, path.basename(out));
+  let st = null;
+  try { st = fs.lstatSync(target); } catch (e) {}
+  if (st && st.isSymbolicLink()) return { error: "cookies_export: " + out + " is a symbolic link" };
+  if (st && !st.isFile()) return { error: "cookies_export: " + out + " is not a regular file" };
+  return { path: target };
+}
+
+function cookiesToNetscape(cookies) {
+  const rows = ["# Netscape HTTP Cookie File"];
+  for (const c of cookies) {
+    const fields = [c.domain, c.path, c.name, c.value].map((v) => String(v == null ? "" : v));
+    if (fields.some((v) => /[\t\r\n]/.test(v))) throw new Error("cookies_export: a cookie field carries a tab or newline");
+    const host = String(c.domain).replace(/^\./, "");
+    const domainField = c.hostOnly ? host : "." + host;
+    const expiry = typeof c.expirationDate === "number" && c.expirationDate > 0 ? Math.floor(c.expirationDate) : 0;
+    rows.push((c.httpOnly ? "#HttpOnly_" : "") + [domainField, c.hostOnly ? "FALSE" : "TRUE", c.path || "/",
+      c.secure ? "TRUE" : "FALSE", String(expiry), c.name, c.value].join("\t"));
+  }
+  return rows.join("\n") + "\n";
+}
+
+// Written beside the target at 0600, then renamed over it: a reader never sees
+// half a file, and the bytes are never world-readable, even for a moment.
+function writeCookieFile(target, text) {
+  const tmp = path.join(path.dirname(target), "." + path.basename(target) + "." + crypto.randomBytes(6).toString("hex") + ".tmp");
+  const fd = fs.openSync(tmp, fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_EXCL, 0o600);
+  try {
+    fs.writeSync(fd, text);
+    fs.fsyncSync(fd);
+  } finally {
+    fs.closeSync(fd);
+  }
+  try {
+    fs.chmodSync(tmp, 0o600);
+    fs.renameSync(tmp, target);
+  } catch (e) {
+    try { fs.unlinkSync(tmp); } catch (e2) {}
+    throw e;
+  }
+}
+
 function checkUpload(args) {
   const a = args || {};
   if (typeof a.selector !== "string" || !a.selector) return { error: "upload: `selector` (the <input type=file>) is required" };
@@ -906,6 +972,9 @@ function runHub() {
       if (!listings.length) return rs.find((r) => r && r.error) || { error: "no extension instance answered" };
       return { result: only(mergeTabListings(listings)) };
     }
+    if (tool === "cookies_export" && !["127.0.0.1", "localhost", "::1"].includes(BIND)) {
+      return { error: "cookies_export: refused, this hub is not bound to loopback" };
+    }
     if (tool === "upload") {
       const up = checkUpload(args);
       if (up.error) return { error: up.error };
@@ -1260,6 +1329,14 @@ const TOOLS = [
     inputSchema: { type: "object", properties: {
       ...TAB_ARG, ...PROFILE_ARG,
       force: { type: "boolean", description: "switch the window to this tab for the capture (it is switched back after)" } } } },
+  { name: "claude_safari_cookies_export", description: "Export the signed-in cookies (HttpOnly included) of " +
+      [...COOKIE_EXPORT_DOMAINS].join(", ") + " from one Safari profile to a Netscape cookies.txt on this Mac, written 0600, " +
+      "for a local tool such as google-photos-mcp. The answer names the cookies and counts them and carries the browser's User-Agent; " +
+      "it never carries a cookie value. Refused in a chat panel turn and when the hub is not on loopback.",
+    inputSchema: { type: "object", properties: {
+      out: { type: "string", description: "absolute path of the file to write, in an existing directory under ~/.local/state" },
+      domains: { type: "array", items: { type: "string" }, description: "a subset of the allowed hosts (default: all of them)" },
+      ...PROFILE_ARG }, required: ["out"] } },
 ];
 
 // The MCP child talks to its own hub over loopback, and the hub gates EVERY
@@ -1315,6 +1392,16 @@ async function callTool(name, args) {
     if (up.error) return { content: [{ type: "text", text: "Error: " + up.error }], isError: true };
     args = up.args;
   }
+  let cookieOut = null;
+  if (tool === "cookies_export") {
+    // A panel turn's prompt carries page text, which can ask for anything.
+    if (PANEL_CHILD) return { content: [{ type: "text", text: "Error: cookies_export is not available to a chat panel turn" }], isError: true };
+    const r = resolveCookieOut(args.out);
+    if (r.error) return { content: [{ type: "text", text: "Error: " + r.error }], isError: true };
+    cookieOut = r.path;
+    const { out, ...rest } = args;   // the extension has no use for a path on this Mac
+    args = rest;
+  }
   const r = await fetch(`${HUB}/call`, {
     method: "POST",
     headers: hubHeaders({ "content-type": "application/json" }),
@@ -1328,6 +1415,20 @@ async function callTool(name, args) {
     const [head, data] = String(result.dataUrl).split(",", 2);
     const mime = (head.match(/^data:([^;]+)/) || [])[1] || "image/png";
     return { content: [{ type: "image", data, mimeType: mime }] };
+  }
+  if (cookieOut) {
+    const cookies = result && Array.isArray(result.cookies) ? result.cookies : null;
+    if (!cookies) return { content: [{ type: "text", text: "Error: cookies_export: the extension sent no cookie list" }], isError: true };
+    try {
+      writeCookieFile(cookieOut, cookiesToNetscape(cookies));
+    } catch (e) {
+      return { content: [{ type: "text", text: "Error: " + (e && e.message || String(e)) }], isError: true };
+    }
+    const summary = { out: cookieOut, count: cookies.length,
+      names: [...new Set(cookies.map((c) => c.name))].sort(),
+      domains: [...new Set(cookies.map((c) => String(c.domain).replace(/^\./, "")))].sort(),
+      userAgent: result.userAgent || "", profile: result.profile || args.profile || null };
+    return { content: [{ type: "text", text: JSON.stringify(summary, null, 2) }] };
   }
   return { content: [{ type: "text", text: JSON.stringify(result, null, 2) }] };
 }
@@ -1387,5 +1488,6 @@ if (require.main === module) {
   module.exports = { TAB_SLOT, SLOT_BASE, encodeTabId, decodeTabId, mergeTabListings, pickActiveSlot,
     cmpVersion, currentInstances, describeInstance, parseCodexOutput,
     cleanProfile, sameProfile, pinRoute, checkUpload, resolveUploadPaths, UPLOAD_MAX_BYTES, TOOLS, callTool,
+    COOKIE_EXPORT_DOMAINS, cookiesToNetscape, resolveCookieOut, writeCookieFile,
     resolvePort, DEFAULT_PORT };
 }
