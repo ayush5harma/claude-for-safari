@@ -392,7 +392,9 @@ const cookieRoot = () => path.join(os.homedir(), ".local", "state");
 
 // The output must land in an existing directory under the root (after every
 // symlink is followed), as a new file or a regular one: not a link someone
-// planted to point the write elsewhere, and never a synced folder.
+// planted to point the write elsewhere. The name must end in cookies.txt, so a
+// caller of a token-less local hub cannot use it to overwrite another tool's
+// state. Nothing checks that the root is not a synced folder.
 function resolveCookieOut(out, root = cookieRoot()) {
   if (typeof out !== "string" || !path.isAbsolute(out)) return { error: "cookies_export: `out` must be an absolute path" };
   let realRoot, dir;
@@ -404,6 +406,7 @@ function resolveCookieOut(out, root = cookieRoot()) {
   if (dir !== realRoot && !dir.startsWith(realRoot + path.sep)) {
     return { error: "cookies_export: `out` must be under " + root };
   }
+  if (!/cookies\.txt$/.test(path.basename(out))) return { error: "cookies_export: the file name must end in cookies.txt" };
   const target = path.join(dir, path.basename(out));
   let st = null;
   try { st = fs.lstatSync(target); } catch (e) {}
@@ -424,6 +427,37 @@ function cookiesToNetscape(cookies) {
       c.secure ? "TRUE" : "FALSE", String(expiry), c.name, c.value].join("\t"));
   }
   return rows.join("\n") + "\n";
+}
+
+// The hub writes the file and answers only with this summary. A hosted hub is
+// refused outright: it has a token (mandatory off this Mac) or a non-loopback
+// bind, and a hub behind a reverse proxy binds 127.0.0.1 but still has a token.
+function cookieExportRefusal({ token, bind }) {
+  if (token) return "cookies_export: refused, this hub has BRIDGE_TOKEN set (a hosted hub)";
+  if (!["127.0.0.1", "localhost", "::1"].includes(bind)) return "cookies_export: refused, this hub is not bound to loopback";
+  return null;
+}
+
+// A signed-out profile, the wrong profile or a site Safari has not granted
+// answers with no session cookie; writing that would replace a working file
+// with an empty one, so it is an error and the file is left as it was.
+const COOKIE_SESSION_NAMES = ["SID", "__Secure-1PSID", "__Secure-3PSID"];
+function finishCookieExport(result, out, profile) {
+  const cookies = result && Array.isArray(result.cookies) ? result.cookies : null;
+  if (!cookies) return { error: "cookies_export: the extension sent no cookie list" };
+  if (!cookies.some((c) => COOKIE_SESSION_NAMES.includes(c && c.name))) {
+    return { error: "cookies_export: no Google session cookie in " + (profile ? "profile " + JSON.stringify(profile) : "this profile") +
+      " (" + cookies.length + " cookies); is it signed in, and has Safari granted the extension google.com? " + out + " was left unchanged" };
+  }
+  try {
+    writeCookieFile(out, cookiesToNetscape(cookies));
+  } catch (e) {
+    return { error: String(e && e.message || e) };
+  }
+  return { result: { out, count: cookies.length,
+    names: [...new Set(cookies.map((c) => c.name))].sort(),
+    domains: [...new Set(cookies.map((c) => String(c.domain).replace(/^\./, "")))].sort(),
+    userAgent: (result && result.userAgent) || "", profile: (result && result.profile) || profile || null } };
 }
 
 // Written beside the target at 0600, then renamed over it: a reader never sees
@@ -972,8 +1006,25 @@ function runHub() {
       if (!listings.length) return rs.find((r) => r && r.error) || { error: "no extension instance answered" };
       return { result: only(mergeTabListings(listings)) };
     }
-    if (tool === "cookies_export" && !["127.0.0.1", "localhost", "::1"].includes(BIND)) {
-      return { error: "cookies_export: refused, this hub is not bound to loopback" };
+    if (tool === "cookies_export") {
+      const refused = cookieExportRefusal({ token: TOKEN, bind: BIND });
+      if (refused) return { error: refused };
+      const out = resolveCookieOut(args.out);
+      if (out.error) return { error: out.error };
+      const { out: _out, ...rest } = args;   // the extension has no use for a path on this Mac
+      const route = pinRoute(rest, live, current);
+      if (route.error) return { error: route.error };
+      // Never the active-tab guess other tools fall back on: with several
+      // profiles open that picks whichever window was focused last, and the
+      // wrong profile can carry a different Google account.
+      const inst = route.inst || (route.pool.length === 1 ? route.pool[0] : null);
+      if (!inst) {
+        return { error: route.pool.length ? "cookies_export: " + route.pool.length + " Safari profiles are connected; pass `profile`"
+          : "no extension instance answered" };
+      }
+      const r = await dispatch(inst, tool, route.args);
+      if (r.error) return r;
+      return finishCookieExport(r.result, out.path, inst.profile || null);
     }
     if (tool === "upload") {
       const up = checkUpload(args);
@@ -1332,9 +1383,10 @@ const TOOLS = [
   { name: "claude_safari_cookies_export", description: "Export the signed-in cookies (HttpOnly included) of " +
       [...COOKIE_EXPORT_DOMAINS].join(", ") + " from one Safari profile to a Netscape cookies.txt on this Mac, written 0600, " +
       "for a local tool such as google-photos-mcp. The answer names the cookies and counts them and carries the browser's User-Agent; " +
-      "it never carries a cookie value. Refused in a chat panel turn and when the hub is not on loopback.",
+      "it never carries a cookie value. The file signs in the WHOLE Google account (Gmail, Drive), so treat it as a password. " +
+      "With several Safari profiles connected, `profile` is required. Refused in a chat panel turn and by a hosted hub.",
     inputSchema: { type: "object", properties: {
-      out: { type: "string", description: "absolute path of the file to write, in an existing directory under ~/.local/state" },
+      out: { type: "string", description: "absolute path of the file to write (its name ending in cookies.txt), in an existing directory under ~/.local/state" },
       domains: { type: "array", items: { type: "string" }, description: "a subset of the allowed hosts (default: all of them)" },
       ...PROFILE_ARG }, required: ["out"] } },
 ];
@@ -1392,15 +1444,14 @@ async function callTool(name, args) {
     if (up.error) return { content: [{ type: "text", text: "Error: " + up.error }], isError: true };
     args = up.args;
   }
-  let cookieOut = null;
   if (tool === "cookies_export") {
     // A panel turn's prompt carries page text, which can ask for anything.
     if (PANEL_CHILD) return { content: [{ type: "text", text: "Error: cookies_export is not available to a chat panel turn" }], isError: true };
+    // Checked here too so a bad path fails before Safari is asked; the hub,
+    // which writes the file, checks it again.
     const r = resolveCookieOut(args.out);
     if (r.error) return { content: [{ type: "text", text: "Error: " + r.error }], isError: true };
-    cookieOut = r.path;
-    const { out, ...rest } = args;   // the extension has no use for a path on this Mac
-    args = rest;
+    args = { ...args, out: r.path };
   }
   const r = await fetch(`${HUB}/call`, {
     method: "POST",
@@ -1415,20 +1466,6 @@ async function callTool(name, args) {
     const [head, data] = String(result.dataUrl).split(",", 2);
     const mime = (head.match(/^data:([^;]+)/) || [])[1] || "image/png";
     return { content: [{ type: "image", data, mimeType: mime }] };
-  }
-  if (cookieOut) {
-    const cookies = result && Array.isArray(result.cookies) ? result.cookies : null;
-    if (!cookies) return { content: [{ type: "text", text: "Error: cookies_export: the extension sent no cookie list" }], isError: true };
-    try {
-      writeCookieFile(cookieOut, cookiesToNetscape(cookies));
-    } catch (e) {
-      return { content: [{ type: "text", text: "Error: " + (e && e.message || String(e)) }], isError: true };
-    }
-    const summary = { out: cookieOut, count: cookies.length,
-      names: [...new Set(cookies.map((c) => c.name))].sort(),
-      domains: [...new Set(cookies.map((c) => String(c.domain).replace(/^\./, "")))].sort(),
-      userAgent: result.userAgent || "", profile: result.profile || args.profile || null };
-    return { content: [{ type: "text", text: JSON.stringify(summary, null, 2) }] };
   }
   return { content: [{ type: "text", text: JSON.stringify(result, null, 2) }] };
 }
@@ -1488,6 +1525,6 @@ if (require.main === module) {
   module.exports = { TAB_SLOT, SLOT_BASE, encodeTabId, decodeTabId, mergeTabListings, pickActiveSlot,
     cmpVersion, currentInstances, describeInstance, parseCodexOutput,
     cleanProfile, sameProfile, pinRoute, checkUpload, resolveUploadPaths, UPLOAD_MAX_BYTES, TOOLS, callTool,
-    COOKIE_EXPORT_DOMAINS, cookiesToNetscape, resolveCookieOut, writeCookieFile,
+    COOKIE_EXPORT_DOMAINS, cookiesToNetscape, resolveCookieOut, writeCookieFile, cookieExportRefusal, finishCookieExport,
     resolvePort, DEFAULT_PORT };
 }

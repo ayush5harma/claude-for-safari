@@ -595,20 +595,29 @@ function hubIsLoopback() {
 
 const handlers = {
   async cookies_export(args) {
+    const from = hub.url;
     if (!hubIsLoopback()) throw new Error("cookies_export: refused, this copy's hub is not on loopback");
-    const want = Array.isArray(args && args.domains) && args.domains.length ? args.domains.map(String) : COOKIE_EXPORT_DOMAINS;
+    const asked = Array.isArray(args && args.domains) && args.domains.length ? args.domains.map(String) : COOKIE_EXPORT_DOMAINS;
+    const want = [...new Set(asked)];
     const bad = want.filter((d) => !COOKIE_EXPORT_DOMAINS.includes(d));
     if (bad.length) throw new Error("cookies_export: " + bad.join(", ") + " is not exportable (allowed: " + COOKIE_EXPORT_DOMAINS.join(", ") + ")");
     const out = [];
     for (const domain of want) {
       for (const c of await browser.cookies.getAll({ domain })) {
-        if (String(c.domain || "").replace(/^\./, "").toLowerCase() !== domain) continue;
-        out.push({ domain: c.domain, hostOnly: !!c.hostOnly, path: c.path || "/", secure: !!c.secure,
+        const raw = String(c.domain || "");
+        if (raw.replace(/^\./, "").toLowerCase() !== domain) continue;
+        // Host-only as Safari reports it; when it does not, the leading dot
+        // is the cookie's own record of a Domain attribute.
+        const hostOnly = typeof c.hostOnly === "boolean" ? c.hostOnly : !raw.startsWith(".");
+        out.push({ domain: raw, hostOnly, path: c.path || "/", secure: !!c.secure,
           httpOnly: !!c.httpOnly, expirationDate: c.expirationDate, name: c.name, value: c.value });
       }
     }
+    // The result is posted to hub.url as it is THEN; a hub setting changed
+    // while the cookies were read must not redirect them.
+    if (hub.url !== from) throw new Error("cookies_export: the hub setting changed during the export; nothing was sent");
     if (out.length > COOKIE_EXPORT_MAX) throw new Error("cookies_export: " + out.length + " cookies, more than " + COOKIE_EXPORT_MAX);
-    return { userAgent: typeof navigator !== "undefined" ? navigator.userAgent : "", cookies: out };
+    return { userAgent: typeof navigator !== "undefined" ? navigator.userAgent : "", profile: PROFILE || null, cookies: out };
   },
 
   async tabs(args) {
