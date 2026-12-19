@@ -577,7 +577,49 @@ async function sendVia(tabId, via, msg) {
   return w;
 }
 
+// claude_safari_cookies_export reads signed-in cookies, HttpOnly ones included,
+// so it is held to the hosts a local session export needs (google-photos-mcp's
+// COOKIE_DOMAINS) and to a hub on this Mac: a remote hub (Heroku, iOS) would
+// otherwise relay a Google login off the machine. Exact hosts only:
+// getAll({domain}) also answers every subdomain (mail, accounts, ...).
+const COOKIE_EXPORT_DOMAINS = ["google.com", "photos.google.com", "photos.fife.usercontent.google.com"];
+const COOKIE_EXPORT_MAX = 200;
+function hubIsLoopback() {
+  try {
+    const h = new URL(hub.url).hostname;
+    return h === "127.0.0.1" || h === "localhost" || h === "[::1]" || h === "::1";
+  } catch (e) {
+    return false;
+  }
+}
+
 const handlers = {
+  async cookies_export(args) {
+    const from = hub.url;
+    if (!hubIsLoopback()) throw new Error("cookies_export: refused, this copy's hub is not on loopback");
+    const asked = Array.isArray(args && args.domains) && args.domains.length ? args.domains.map(String) : COOKIE_EXPORT_DOMAINS;
+    const want = [...new Set(asked)];
+    const bad = want.filter((d) => !COOKIE_EXPORT_DOMAINS.includes(d));
+    if (bad.length) throw new Error("cookies_export: " + bad.join(", ") + " is not exportable (allowed: " + COOKIE_EXPORT_DOMAINS.join(", ") + ")");
+    const out = [];
+    for (const domain of want) {
+      for (const c of await browser.cookies.getAll({ domain })) {
+        const raw = String(c.domain || "");
+        if (raw.replace(/^\./, "").toLowerCase() !== domain) continue;
+        // Host-only as Safari reports it; when it does not, the leading dot
+        // is the cookie's own record of a Domain attribute.
+        const hostOnly = typeof c.hostOnly === "boolean" ? c.hostOnly : !raw.startsWith(".");
+        out.push({ domain: raw, hostOnly, path: c.path || "/", secure: !!c.secure,
+          httpOnly: !!c.httpOnly, expirationDate: c.expirationDate, name: c.name, value: c.value });
+      }
+    }
+    // The result is posted to hub.url as it is THEN; a hub setting changed
+    // while the cookies were read must not redirect them.
+    if (hub.url !== from) throw new Error("cookies_export: the hub setting changed during the export; nothing was sent");
+    if (out.length > COOKIE_EXPORT_MAX) throw new Error("cookies_export: " + out.length + " cookies, more than " + COOKIE_EXPORT_MAX);
+    return { userAgent: typeof navigator !== "undefined" ? navigator.userAgent : "", profile: PROFILE || null, cookies: out };
+  },
+
   async tabs(args) {
     const tabs = await browser.tabs.query({});
     // `owned` (this instance's ping is answered) is for the hub, which asks
