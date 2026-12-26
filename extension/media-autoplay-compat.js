@@ -10,21 +10,19 @@
 // Unmuting a playing element outside one PAUSES it, and an unmuted play()
 // outside one rejects with NotAllowedError. Muted playback is always allowed.
 //
-// The failure this fixes, measured on Safari 27.3 on 2026-11-06 (App
-// Accessibility "Workflow Analyzer", iPhone 17 Pro, iOS 26):
-//   - The scanner page (app-accessibility.browserstack.com) starts the device
-//     in a CROSS-ORIGIN iframe (appaccessibility.browserstack.com/dashboard).
-//     The user's click lands in the parent document; the iframe document never
-//     sees a gesture (navigator.userActivation false/false).
-//   - The iOS ReplayKit viewer plays the WebRTC stream muted (allowed), then,
-//     with viewerParams.replayKitAudioEnabled, sets muted = false in the same
-//     tick. Safari paused it immediately: a frozen first frame, readyState 4,
-//     both tracks live, BsLive.state "displayed" -- every health flag green.
-//   - Only a later real click INSIDE the iframe resumed it (the viewer's
-//     click.unmuteVideo handler). App Live itself was unaffected: the device is
-//     picked in the same document, and Safari honoured that.
-// The viewer's plain attachMediaStream path calls an unmuted play() directly,
-// which Safari refuses the same way.
+// The failure this fixes, measured on Safari 27.3 on 2026-11-06 on a
+// device-streaming site (iPhone 17 Pro, iOS 26):
+//   - The page starts the device in a CROSS-ORIGIN iframe. The user's click
+//     lands in the parent document; the iframe document never sees a gesture
+//     (navigator.userActivation false/false).
+//   - The viewer plays the WebRTC stream muted (allowed), then, with its audio
+//     option on, sets muted = false in the same tick. Safari paused it
+//     immediately: a frozen first frame, readyState 4, both tracks live, the
+//     viewer's own state "displayed" -- every health flag green.
+//   - Only a later real click INSIDE the iframe resumed it (the viewer's own
+//     click-to-unmute handler). A product that picks the device in the same
+//     document as the player was unaffected: Safari honoured that.
+// A viewer that calls an unmuted play() directly is refused the same way.
 //
 // WHAT IT DOES. Safari is asked first, every time; the shim acts only on
 // Safari's refusal, and only for an element whose srcObject is a MediaStream

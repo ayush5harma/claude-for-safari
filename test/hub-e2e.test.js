@@ -24,7 +24,7 @@ const tab = (id, index, url, owned, windowId) =>
 
 // What each instance sees. A and B see the same three tabs under shifted ids
 // (A: 324/15050/29993 in window 312; B: 325/15051/29994 in window 313); A
-// reaches the talkback PR (the active tab), B the mobile PR; C has no window.
+// reaches the app PR (the active tab), B the web PR; C has no window.
 const MODELS = {
   // The two contexts of the last tests: the build the app now holds, and a
   // copy an update superseded that Safari is still running.
@@ -35,13 +35,13 @@ const MODELS = {
   AGENT: { tabs: [tab(600, 1, "https://example.com/", true, 703)] },
   A: {
     tabs: [tab(324, 0, "https://calendar/", false, 312),
-      tab(15050, 1, "https://github.com/browserstack/talkback/pull/145", true, 312),
-      tab(29993, 2, "https://github.com/browserstack/mobile/pull/14167", false, 312)],
+      tab(15050, 1, "https://github.com/example/app/pull/145", true, 312),
+      tab(29993, 2, "https://github.com/example/web/pull/14167", false, 312)],
   },
   B: {
     tabs: [tab(325, 0, "https://calendar/", false, 313),
-      tab(15051, 1, "https://github.com/browserstack/talkback/pull/145", false, 313),
-      tab(29994, 2, "https://github.com/browserstack/mobile/pull/14167", true, 313)],
+      tab(15051, 1, "https://github.com/example/app/pull/145", false, 313),
+      tab(29994, 2, "https://github.com/example/web/pull/14167", true, 313)],
   },
   C: { tabs: [] },
 };
@@ -173,26 +173,26 @@ test("tabs merges the three listings: each tab once, from the instance that reac
   const tabs = body.result;
   assert.equal(tabs.length, 3);
   assert.deepEqual(tabs.map((t) => t.url), ["https://calendar/",
-    "https://github.com/browserstack/talkback/pull/145", "https://github.com/browserstack/mobile/pull/14167"]);
+    "https://github.com/example/app/pull/145", "https://github.com/example/web/pull/14167"]);
   // Which slot each instance got depends on who parked first; recover it from
   // the ids the merged list carries and check the SHAPE: the two owned tabs
   // come from different slots, and each id decodes to that instance's number.
   const slotOf = (t) => Math.floor(t.tabId / TAB_SLOT);
-  const talkback = tabs[1], mobile = tabs[2];
-  assert.notEqual(slotOf(talkback), slotOf(mobile), "owned by different instances");
-  assert.equal(talkback.tabId % TAB_SLOT, 15050, "talkback is A's 15050");
-  assert.equal(mobile.tabId % TAB_SLOT, 29994, "mobile is B's 29994");
+  const app = tabs[1], web = tabs[2];
+  assert.notEqual(slotOf(app), slotOf(web), "owned by different instances");
+  assert.equal(app.tabId % TAB_SLOT, 15050, "the app PR is A's 15050");
+  assert.equal(web.tabId % TAB_SLOT, 29994, "the web PR is B's 29994");
   for (const t of tabs) { assert.equal("owned" in t, false); assert.equal("index" in t, false); }
 });
 
 test("a pinned tabId routes to the instance that numbered it, and comes back stamped", async () => {
   const { body } = await call("tabs");
-  const mobile = body.result[2];
+  const web = body.result[2];
   const before = served.B.length;
-  const r = await call("eval", { tabId: mobile.tabId, code: "1" });
+  const r = await call("eval", { tabId: web.tabId, code: "1" });
   assert.equal(r.status, 200, JSON.stringify(r.body));
-  assert.equal(r.body.result.value, "ran in https://github.com/browserstack/mobile/pull/14167 via B");
-  assert.equal(r.body.result.tabId, mobile.tabId, "the result's tabId is the caller's id, not B's raw one");
+  assert.equal(r.body.result.value, "ran in https://github.com/example/web/pull/14167 via B");
+  assert.equal(r.body.result.tabId, web.tabId, "the result's tabId is the caller's id, not B's raw one");
   assert.equal(served.B.length, before + 1, "B answered it");
   assert.equal(served.B[served.B.length - 1].tabId, 29994, "B saw its own id");
 });
@@ -201,7 +201,7 @@ test("a call with no tabId goes to the instance that owns the active tab", async
   const beforeA = served.A.filter((c) => c.tool === "eval").length;
   const r = await call("eval", { code: "1" });
   assert.equal(r.status, 200, JSON.stringify(r.body));
-  assert.equal(r.body.result.value, "ran in https://github.com/browserstack/talkback/pull/145 via A");
+  assert.equal(r.body.result.value, "ran in https://github.com/example/app/pull/145 via A");
   assert.equal(served.A.filter((c) => c.tool === "eval").length, beforeA + 1);
 });
 
@@ -252,11 +252,11 @@ test("a relayed toolbar click is handled by the instance that owns the active ta
 
 test("navigating an existing tab first disarms beforeunload in it, through the same copy", async () => {
   const { body } = await call("tabs");
-  const mobile = body.result[2];
+  const web = body.result[2];
   const before = served.B.length;
-  const r = await call("navigate", { tabId: mobile.tabId, url: "https://example.com/next" });
+  const r = await call("navigate", { tabId: web.tabId, url: "https://example.com/next" });
   assert.equal(r.status, 200, JSON.stringify(r.body));
-  assert.equal(r.body.result.tabId, mobile.tabId);
+  assert.equal(r.body.result.tabId, web.tabId);
   const calls = served.B.slice(before);
   assert.deepEqual(calls.map((c) => [c.tool, c.tabId]), [["eval", 29994], ["navigate", 29994]],
     "one eval, then the navigate, both in B's own tab");
@@ -275,14 +275,14 @@ test("a guard that fails (a page the content script cannot run in) does not stop
 
 test("a new tab has nothing to leave, so it is opened with no guard eval", async () => {
   const { body } = await call("tabs");
-  const mobile = body.result[2];
+  const web = body.result[2];
   const before = served.B.length;
-  const r = await call("navigate", { newTab: true, windowId: mobile.windowId, url: "https://example.com/new" });
+  const r = await call("navigate", { newTab: true, windowId: web.windowId, url: "https://example.com/new" });
   assert.equal(r.status, 200, JSON.stringify(r.body));
   assert.deepEqual(served.B.slice(before).map((c) => c.tool), ["navigate"]);
   // newTab wins even when a tabId rides along.
   const before2 = served.B.length;
-  await call("navigate", { newTab: true, tabId: mobile.tabId, url: "https://example.com/new2" });
+  await call("navigate", { newTab: true, tabId: web.tabId, url: "https://example.com/new2" });
   assert.deepEqual(served.B.slice(before2).map((c) => c.tool), ["navigate"]);
 });
 

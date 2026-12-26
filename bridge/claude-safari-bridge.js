@@ -296,9 +296,9 @@ const UPLOAD_TYPES = {
 // root, and credential locations are refused even inside one. The roots are
 // CLAUDE_SAFARI_UPLOAD_ROOTS (colon-separated absolute directories) or, by
 // default, the places a build or a download lands. A deny entry is checked by
-// its literal and its real path, because ~/.ssh can be a link (this fleet
-// keeps SSH material in iCloud). APFS is case-insensitive by default, so on
-// macOS the comparison is too.
+// its literal and its real path, because ~/.ssh can be a link (to a synced
+// folder, say). APFS is case-insensitive by default, so on macOS the
+// comparison is too.
 const UPLOAD_DENY = [".ssh", ".gnupg", ".aws", ".mcp-auth", ".netrc"];
 const foldCase = (p) => (process.platform === "darwin" ? p.toLowerCase() : p);
 const within = (p, dir) => {
@@ -409,7 +409,7 @@ function checkUpload(args) {
 
 // ── A navigate of an existing tab disarms beforeunload first ──────────────────
 // Measured 2026-09-26 on Safari 27: navigating an agent's BACKGROUND tab away
-// from a page with a beforeunload handler (a BrowserStack device session)
+// from a page with a beforeunload handler (a remote device session)
 // brought Safari to the front on that tab, because Safari presents the
 // "Leave page?" sheet by activating the tab it belongs to -- the owner's
 // screen changed under them. Measured the same day: this capture listener,

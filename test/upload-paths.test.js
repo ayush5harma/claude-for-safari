@@ -124,7 +124,7 @@ test("credential locations are refused even inside a root, and through a link", 
     file("fakehome/.netrc", "k"), file("fakehome/Documents/age-key.txt", "k"), file("fakehome/Documents/keys/my-age-key", "k")];
   const link = path.join(home, "Downloads", "harmless.txt");
   fs.symlinkSync(path.join(home, ".ssh", "id_ed25519"), link);
-  // ~/.ssh kept elsewhere (the fleet keeps SSH material in iCloud) and linked in.
+  // ~/.ssh kept elsewhere (a synced folder, say) and linked in.
   const cloud = file("cloud/ssh/id_rsa", "k");
   fs.symlinkSync(path.dirname(cloud), path.join(home, ".ssh-cloud"));
   withEnv({ HOME: home, CLAUDE_SAFARI_UPLOAD_ROOTS: home + ":" + path.join(dir, "cloud") }, () => {

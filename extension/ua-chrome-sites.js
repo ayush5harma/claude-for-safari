@@ -38,8 +38,8 @@
 // other site need no entry anywhere: they are default by construction.
 //
 // WHY A SITE NEEDS CHROME AT ALL — measured 2026-09-01 on the seed entries
-// below: with the real Safari UA the product refuses outright ("This browser
-// doesn't support live app testing"), and it derives its client_browser from
+// below: with the real Safari UA the product refuses outright with an
+// "unsupported browser" message, and it derives its client_browser from
 // navigator.userAgent IN THE PAGE (jquery.browser), so the MAIN-world patch in
 // ua-consistency.js is load-bearing, not decorative; the request-header half is
 // the declarativeNetRequest rule in background.js. The spoof is still

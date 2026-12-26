@@ -45,7 +45,7 @@
         onMessage: { addListener: (fn) => listeners.push(fn) },
         sendMessage: async (message) => {
           if (message.op === "hubping") return { ok: true, hub: "sample local hub", codexEnabled: true };
-          if (message.op === "uaSitesGet") return { sites: ["browserstack.com"], usingDefaults: true, status: { dnr: "ok: sample", scope: "ok" } };
+          if (message.op === "uaSitesGet") return { sites: ["example.com"], usingDefaults: false, status: { dnr: "ok: sample", scope: "ok" } };
           if (message.op === "tabsList") return [
             { tabId: 12, title: "Quarterly planning notes", url: "https://docs.example.test/planning" },
             { tabId: 18, title: "Product metrics", url: "https://metrics.example.test/overview" }

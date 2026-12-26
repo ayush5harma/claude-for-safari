@@ -38,8 +38,8 @@ try {
     const store = { profileName: "Personal" };
     window.browser = {
       runtime: { sendMessage: async (message) => {
-        if (message.op === "uaSitesGet") return { sites: ["browserstack.com", "app.slack.com"], usingDefaults: true, status: { dnr: "ok: sample", scope: "ok" } };
-        return { sites: ["browserstack.com", "app.slack.com"], status: { dnr: "ok: sample", scope: "ok" } };
+        if (message.op === "uaSitesGet") return { sites: ["example.com", "app.slack.com"], usingDefaults: false, status: { dnr: "ok: sample", scope: "ok" } };
+        return { sites: ["example.com", "app.slack.com"], status: { dnr: "ok: sample", scope: "ok" } };
       } },
       storage: { local: {
         get: async (key) => ({ [key]: store[key] }),
