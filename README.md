@@ -1,66 +1,45 @@
 # Claude for Safari
 
-```text
-                   N
-              .---------.
-           W /     ^     \ E
-            |    /|\     |       .--------.
-            |   / | \    |      /  chat?  \
-            |  <  o  >   |     |  tabs +  |
-            |   \ | /    |      \ bridge! /
-            |    \|/     |       '--------'
-           S \     v     /
-              '---------'
-                Safari compass
-```
-
 **Chat with Claude about your tabs. Let your local AI agent work in Safari.**
 
-A Safari Web Extension for macOS, iPhone, and iPad, with an in-page chat panel
-and a zero-dependency Node.js bridge. Read pages, compare tabs, attach images,
-and use MCP tools in your existing Safari profiles. Optional Codex support is
-available on the hub.
+A Safari Web Extension for macOS, iPhone and iPad with an in-page chat panel,
+and a Node.js bridge (no npm dependencies) that gives Claude Code tools for the
+tabs in your own Safari profiles. Codex is an optional second chat provider.
 
-[Quick start](#quick-start) · [Reference](docs/REFERENCE.md) ·
-[Architecture](docs/ARCHITECTURE.md) · [Mobile and hosting](HOSTING.md) ·
-[Contributing](CONTRIBUTING.md)
+Independent community project; not affiliated with Anthropic, Apple or OpenAI.
+It can read and act on sites you are signed in to, so read
+[Before you enable it](#before-you-enable-it) first.
 
-Independent community project; not affiliated with Anthropic, Apple, or OpenAI.
-
-```mermaid
-flowchart LR
-  Safari[Safari extension] <--> Hub[Local Node bridge]
-  Hub <--> CLI[Claude or Codex CLI]
-  Agent[MCP client] <--> Hub
-```
-
-## See it in action
+The extension polls a local hub on `127.0.0.1:29170`. Claude Code reaches the
+hub through a stdio MCP server; panel messages run the `claude` or `codex` CLI.
 
 ![Chat panel beside a sample web page](docs/images/chat-panel.png)
 
-![Extension settings for per-site compatibility and profile routing](docs/images/settings.png)
+*The real panel with [sample data](docs/images/README.md).*
 
-Screenshots show the actual extension UI with sample data in an isolated browser
-fixture. They illustrate the interface, not a live AI response. See the
-[screenshot notes](docs/images/README.md).
+## What it does
 
-## What you can do
+- **Chat panel** from the toolbar button: ask about the current page, add other
+  tabs with `@`, attach images or video, reopen earlier chats, pick a model.
+- **Agent tools** over MCP, listed below.
+- **Per-site Chrome user agent** for sites that refuse Safari. It has a short
+  built-in list (including Slack's web app); edit or empty it in the extension's
+  [Settings](docs/images/settings.png). Safari's rendering engine is unchanged.
+- **`claude-tab`** sends the current tab's text to a new Claude session from the
+  terminal, without the extension.
 
-- **Chat about a page:** ask questions with page context and continue the conversation.
-- **Compare tabs:** mention tabs with `@` and attach their text to a turn.
-- **Add context:** attach images or videos; optional FFmpeg extracts video keyframes.
-- **Use your agent in Safari:** MCP tools read, click, fill, navigate, evaluate JavaScript,
-  upload files, and capture visible tabs, with explicit tab and profile routing.
-- **Use your phone or tablet:** build the iOS extension and connect it to a reachable hub.
-- **Handle site compatibility:** choose which sites receive a Chrome user-agent string.
-  This does not change Safari's rendering engine.
+## Requirements
 
-## Quick start
+- macOS 14 or newer (developed on macOS 26 and 27; older releases are untested).
+- Full Xcode, opened once. The Command Line Tools are not enough.
+- Node.js 20 or newer, and the `claude` CLI installed and signed in.
+- Optional: an Apple signing certificate (without one, Safari needs
+  **Develop > Allow Unsigned Extensions** again after every restart), FFmpeg for
+  video keyframes, and the Codex CLI.
+- iPhone and iPad: `bash build-ios.sh`, an Apple Development identity, and a
+  [hub the device can reach](HOSTING.md).
 
-You need macOS 14+, **full Xcode** (open it once to finish setup), Node.js 20+,
-and the `claude` CLI installed and signed in. The bridge has no npm dependencies.
-An Apple signing identity is optional for a local macOS build; ad-hoc builds
-require Safari's **Allow Unsigned Extensions** setting.
+## Install
 
 ```sh
 git clone https://github.com/ayush5harma/claude-for-safari.git
@@ -68,76 +47,95 @@ cd claude-for-safari
 bash install.sh
 ```
 
-The installer builds the app into `/Applications`, installs a user LaunchAgent
-for the local bridge, and links `claude-tab` into `~/.local/bin`.
+This builds the app into `/Applications`, loads a LaunchAgent that runs the hub
+from this folder (moving or deleting it breaks the agent), and links
+`claude-tab` into `~/.local/bin`. If `claude` is not at `~/.local/bin/claude`,
+run `CLAUDE_BIN="$(command -v claude)" bash install.sh`: launchd does not see
+your shell's `PATH`. Each run rewrites the agent, so pass `BRIDGE_*` and
+`*_BIN` variables every time.
 
-1. Quit and reopen Safari after installation.
+1. Quit Safari completely and reopen it.
 2. In **Safari > Settings > Extensions**, enable **Claude for Safari** and grant
    website access. Repeat for each profile you want to use.
-3. Click the extension's toolbar button to open the chat panel.
+3. Click the toolbar button. `curl http://127.0.0.1:29170/health` checks the hub.
 
-Check the bridge:
-
-```sh
-curl http://127.0.0.1:29170/health
-```
-
-To connect Claude Code to the Safari MCP tools, run this from the cloned repo:
+## Use from Claude Code
 
 ```sh
-claude mcp add claude-safari -- node "$PWD/bridge/claude-safari-bridge.js"
+claude mcp add --scope user claude-safari -- node "$PWD/bridge/claude-safari-bridge.js"
 ```
 
-Try asking: “Summarize this page,” or “Compare these two tabs.” For agent tools,
-list tabs first and pass the returned `tabId` to subsequent calls.
+Without `--scope user` the server is available only in the current folder.
 
-Uninstall with `bash install.sh --uninstall`. See the
-[installation and signing details](docs/REFERENCE.md#install) if Safari does not
-list the extension or the panel cannot reach the hub.
-
-## How it works
-
-```text
-Safari extension <--> local Node.js hub <--> Claude / optional Codex CLI
-                              ^
-                              |
-                    MCP client (stdio bridge)
-```
-
-The default hub listens only on `127.0.0.1:29170`. The panel sends page text and
-attachments through the hub to the selected AI provider; this is not an offline
-model. Conversations are kept in extension storage, and attachment files are
-cached locally. Panel browser tools default to read-only access. Interactive MCP
-clients expose the full tool set, subject to the client's approval settings.
-Treat page content as untrusted input.
-
-For remote access, configure authentication and an encrypted connection using
-the [hosting guide](HOSTING.md). Read the [security model](docs/REFERENCE.md#security)
-before enabling additional panel tools or exposing a hub. Report vulnerabilities
-through [the private reporting channel](SECURITY.md).
-
-## More setup options
-
-| Task | Guide |
+| Tool | What it does |
 | --- | --- |
-| Enable Codex, configure models and attachments | [Chat panel](docs/REFERENCE.md#the-chat-panel) |
-| Learn tool arguments and profile routing | [MCP bridge](docs/REFERENCE.md#the-claude-safari-mcp-bridge) |
-| Build for iPhone or iPad | [iOS setup](docs/REFERENCE.md#iphone-and-ipad) |
-| Configure a remote hub | [Hosting](HOSTING.md) |
-| Customize builds or signing | [Build contract](docs/REFERENCE.md#build-contract) |
-| Fix installation or connection problems | [Troubleshooting](docs/REFERENCE.md#troubleshooting) |
+| `claude_safari_tabs` | List open tabs with ids, titles, URLs and profile names |
+| `claude_safari_read` | Read a tab's text, selection, links and frames |
+| `claude_safari_click` | Click by CSS selector or visible text |
+| `claude_safari_fill` | Fill an input, textarea or rich-text field |
+| `claude_safari_navigate` | Send a tab to a URL, or open a background tab |
+| `claude_safari_eval` | Run JavaScript against the page's DOM |
+| `claude_safari_upload` | Put files on a file input (10 files, 24 MB per call) |
+| `claude_safari_screenshot` | Capture the visible part of a tab |
 
-## Contribute
+See the [reference](docs/REFERENCE.md#the-claude-safari-mcp-bridge) for arguments.
 
-Bug reports, documentation improvements, accessibility fixes, and tested Safari
-compatibility improvements are welcome. Start with [CONTRIBUTING.md](CONTRIBUTING.md)
-for local tests and pull request guidance. Use the repository's
-[issue templates](https://github.com/ayush5harma/claude-for-safari/issues/new/choose)
-to share reproducible problems or focused feature requests.
+**Codex in the panel:** `BRIDGE_CODEX_PANEL=1 bash install.sh --bridge-only`
+adds a Claude/Codex picker when the hub finds the CLI (set `CODEX_BIN` if it is
+not at `~/.local/bin/codex`). Codex turns get page, tab and file context but no
+Safari tools. Their read-only sandbox can still read any file your account can.
 
-If this helps your workflow, star the repository or share it with other Safari
-and MCP users.
+## Before you enable it
+
+- **Access.** On the sites you grant, the extension can read pages as you see
+  them signed in, click, fill, upload, navigate and run JavaScript.
+- **No password by default.** The hub listens only on `127.0.0.1`. Its checks
+  stop web pages from calling tools, but any program on the Mac, under any user
+  account, can drive your tabs and start chats on your CLI login. To require a
+  token, `export BRIDGE_TOKEN="$(openssl rand -hex 24)"`, run
+  `bash install.sh --bridge-only`, register the MCP server again with
+  `-e BRIDGE_TOKEN="$BRIDGE_TOKEN"` before `--` (`claude mcp remove` it first),
+  and enter the token in the panel's settings.
+- **Prompt injection.** Page text is untrusted. Panel turns pre-approve only
+  `tabs`, `read` and `screenshot` (`BRIDGE_PANEL_TOOLS=all` allows every tool),
+  and those still reach any open tab. Your own `~/.claude` allow rules, hooks and
+  permission mode also apply to panel turns. MCP sessions get every tool under
+  that client's approval settings. Treat replies and their links as untrusted.
+- **Typing.** The panel is drawn inside the web page, so that page's scripts can
+  observe what you type into it.
+- **What leaves your Mac.** The first message of a chat sends the current page's
+  address, title and text to the provider, with any attached tabs and files;
+  agent tool results go to that agent's provider. Voice input uses Safari's
+  speech recognition, which may use Apple's servers. The code has no analytics.
+
+Details are in [SECURITY.md](SECURITY.md) and the
+[security reference](docs/REFERENCE.md#security).
+
+## Files, ports and uninstall
+
+The hub uses port `29170` (`BRIDGE_PORT`). Installation adds
+`/Applications/Claude for Safari.app`,
+`~/Library/LaunchAgents/com.ayushsharma.claude-safari-bridge.plist` and the
+`claude-tab` link. Attachments and logs go to `~/.cache/claude-safari`; chats and
+panel settings stay in extension storage.
+
+```sh
+bash install.sh --uninstall
+claude mcp remove claude-safari
+rm -rf ~/.cache/claude-safari
+pkill -f 'claude-safari-bridge.js --serve'   # a hub an MCP session started
+```
+
+## Documentation
+
+[Reference](docs/REFERENCE.md) (signing, iOS, build inputs,
+[troubleshooting](docs/REFERENCE.md#troubleshooting)) ·
+[Architecture](docs/ARCHITECTURE.md) · [Remote hosting](HOSTING.md) ·
+[Apple Safari MCP comparison, September 2026](SAFARI-MCP-EVALUATION.md) ·
+[Contributing](CONTRIBUTING.md) · [Code of conduct](CODE_OF_CONDUCT.md) ·
+[Security reports](SECURITY.md)
 
 ## License
 
-[MIT](LICENSE).
+[MIT](LICENSE). The Claude name and the spark artwork in `extension/images`
+belong to Anthropic and are not covered by this license.
