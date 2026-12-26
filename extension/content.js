@@ -422,8 +422,13 @@ const SUGGESTIONS = [
 
 // Minimal, XSS-safe markdown: escape everything first, extract fenced code
 // into placeholders, transform inline marks, then restore the code blocks.
+// Quotes are escaped with the rest: a link's address is written into an href
+// attribute, and until 2026-12-27 a `"` in it closed the attribute, so a reply
+// quoting a hostile page could add an event handler to the link
+// (test/content-markdown.test.js).
 function md(src) {
-  const esc = String(src).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  const esc = String(src).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;").replace(/'/g, "&#39;");
   const pres = [];
   let t = esc.replace(/```[\w-]*\n?([\s\S]*?)```/g, (_, c) => {
     pres.push(c.replace(/\n$/, ""));
