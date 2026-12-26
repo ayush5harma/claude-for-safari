@@ -1,5 +1,8 @@
 blank_issues_enabled: false
 contact_links:
+  - name: Security report
+    url: https://github.com/ayush5harma/claude-for-safari/security/advisories/new
+    about: Report a vulnerability privately. Do not open a public issue.
   - name: Documentation
     url: https://github.com/ayush5harma/claude-for-safari#readme
     about: Check installation, configuration, and troubleshooting guidance.

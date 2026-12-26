@@ -1,5 +1,11 @@
 # Safari MCP evaluation (`safaridriver --mcp`), 2026-09-02
 
+> A snapshot of 2026-09-02, not a description of current behaviour. Since then
+> this bridge has gained `claude_safari_upload` and routing by Safari profile
+> (both listed below as future work), and Apple's server may have changed. See
+> the [reference](docs/REFERENCE.md#the-claude-safari-mcp-bridge) for the current
+> tools.
+
 Safari 27.0 (22625.1.29.11.26) on macOS 26; the server under test is Apple's
 own `/usr/bin/safaridriver --mcp`. Exercised from Claude Code against a local
 fixture page (forms, file input, dialogs, navigation, hover menus, shadow DOM,
@@ -38,7 +44,7 @@ profile window open.
 | `browser_console_messages` | Works, with level filters, stack traces and clear. |
 | `screenshot`, `set_viewport_size`, `set_emulated_media` | Work (verified through `innerWidth` and `matchMedia('print')`). |
 
-## Shortcomings, and how each is solved on this fleet
+## Shortcomings, and how each was solved
 
 1. **Existing session and profiles.** Structural (above). Three paths reach
    the REAL tabs:
@@ -50,7 +56,7 @@ profile window open.
      per-site website-access grant; tabs Safari has not loaded (fetched-copy
      fallback); one hub, so whichever profile's instance polls first answers a
      call. The next step is a profile tag in the panel's gear and a `profile`
-     argument on the tools (roadmap in README.md).
+     argument on the tools (then on the roadmap).
    - AppleScript `do JavaScript` into a named window (a Safari window's name
      carries its profile) plus System Events for keystrokes and native panels:
      profile-exact and permission-free, but page-world only, and it needs

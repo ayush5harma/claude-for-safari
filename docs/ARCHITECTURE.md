@@ -1,8 +1,22 @@
 # Architecture
 
-Claude for Safari joins a Safari Web Extension to a loopback-only Node bridge.
-The extension supplies the UI and the bridge supplies the local CLI and MCP
-boundary; neither component needs an npm dependency.
+```text
+                   N
+              .---------.
+           W /     ^     \ E
+            |    /|\     |       .--------.
+            |   / | \    |      /  chat?  \
+            |  <  o  >   |     |  tabs +  |
+            |   \ | /    |      \ bridge! /
+            |    \|/     |       '--------'
+           S \     v     /
+              '---------'
+                Safari compass
+```
+
+Claude for Safari joins a Safari Web Extension to a Node bridge that listens
+on loopback by default. The extension supplies the UI and the bridge supplies
+the local CLI and MCP boundary; neither component needs an npm dependency.
 
 ```mermaid
 flowchart LR

@@ -48,19 +48,19 @@ test("a single listing without ownership marks is passed through in order, ids s
 test("the measured three-profile shape: each tab once, from the instance that can reach it", () => {
   // Instance 0 numbers the tabs 324/322/29993/15050, instance 1 the same tabs
   // 325/323/29994/15051 (one higher, another window id), instance 2 sees no
-  // window. Instance 0 reaches the talkback PR, instance 1 the mobile PR.
+  // window. Instance 0 reaches the app PR, instance 1 the web PR.
   const a = [tab(324, 0, "https://calendar/", false), tab(322, 1, "https://slack/", false),
-    tab(29993, 2, "https://github.com/browserstack/mobile/pull/14167", false),
-    tab(15050, 3, "https://github.com/browserstack/talkback/pull/145", true)];
+    tab(29993, 2, "https://github.com/example/web/pull/14167", false),
+    tab(15050, 3, "https://github.com/example/app/pull/145", true)];
   const b = [tab(325, 0, "https://calendar/", false, { windowId: 313 }), tab(323, 1, "https://slack/", false, { windowId: 313 }),
-    tab(29994, 2, "https://github.com/browserstack/mobile/pull/14167", true, { windowId: 313 }),
-    tab(15051, 3, "https://github.com/browserstack/talkback/pull/145", false, { windowId: 313 })];
+    tab(29994, 2, "https://github.com/example/web/pull/14167", true, { windowId: 313 }),
+    tab(15051, 3, "https://github.com/example/app/pull/145", false, { windowId: 313 })];
   const merged = mergeTabListings([{ slot: 0, tabs: a }, { slot: 1, tabs: b }, { slot: 2, tabs: [] }]);
   assert.equal(merged.length, 4, "each tab exactly once");
   // Safari's order is kept (the largest listing's, the lowest slot on a tie).
   assert.deepEqual(merged.map((t) => t.url),
-    ["https://calendar/", "https://slack/", "https://github.com/browserstack/mobile/pull/14167", "https://github.com/browserstack/talkback/pull/145"]);
-  // The mobile PR comes from instance 1, everything else from instance 0.
+    ["https://calendar/", "https://slack/", "https://github.com/example/web/pull/14167", "https://github.com/example/app/pull/145"]);
+  // The web PR comes from instance 1, everything else from instance 0.
   assert.deepEqual(merged.map((t) => t.tabId), [324, 322, TAB_SLOT + 29994, 15050]);
   assert.deepEqual(merged.map((t) => t.windowId), [312, 312, TAB_SLOT + 313, 312]);
   // The routing field never reaches a caller.

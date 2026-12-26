@@ -1538,7 +1538,7 @@ function buildPanel() {
   // ── history (browser.storage.local — survives Safari restarts) ──
   // crypto.randomUUID is SECURE-CONTEXT ONLY, and a content script inherits
   // the page's context: on any plain http:// page it is undefined (measured
-  // 2026-09-16 on http://192.168.1.8 — isSecureContext false, randomUUID
+  // 2026-09-16 on a plain-http LAN page — isSecureContext false, randomUUID
   // undefined). It was called on the first turn of a chat, so that turn threw
   // before the request was ever sent: the question sat in the transcript, no
   // reply came, and chatBusy stayed true with the send button disabled for the

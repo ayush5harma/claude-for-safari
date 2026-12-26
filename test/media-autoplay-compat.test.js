@@ -5,8 +5,8 @@
 // unless a user gesture is in progress in its own document. Unmuting a playing
 // element outside a gesture pauses it; an unmuted play() outside a gesture
 // rejects with NotAllowedError. Muted playback is always allowed. The stub can
-// also be told the page has sticky activation that Safari honours (App Live's
-// top document), in which case nothing is paused and the shim must stay out of
+// also be told the page has sticky activation that Safari honours (a player in
+// the top document the user clicked), in which case nothing is paused and the shim must stay out of
 // the way.
 
 const { test } = require("node:test");

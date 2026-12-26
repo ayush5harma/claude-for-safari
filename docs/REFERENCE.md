@@ -33,7 +33,7 @@ Safari toolbar spark  -->  chat panel  -->  the same hub  -->  claude -p --resum
 
 | | |
 |---|---|
-| macOS | 14 (Sonoma) or newer. Developed and measured on macOS 26/27 with Safari 27. |
+| macOS | 14 (Sonoma) or newer. Developed and measured on macOS 26/27 with Safari 27; older releases are untested, and the generated Xcode project does not itself enforce this floor. |
 | Xcode | The **full** Xcode, not just the Command Line Tools: the build needs `safari-web-extension-converter`, which only ships inside Xcode. Open it once after installing so it finishes its own first-run setup. |
 | Node | 20 or newer (the bridge uses `node:` imports and global `fetch`). No npm install: the bridge has zero dependencies. |
 | Claude Code | The `claude` CLI, signed in. The panel and the bridge both shell out to it. |
@@ -78,7 +78,11 @@ Then, the steps no script can take for you:
    that can reach the tab (see [MCP bridge](#the-claude-safari-mcp-bridge)), so enabling it in
    all of them is fine.
 
-`bash install.sh --uninstall` reverses all of it.
+`bash install.sh --uninstall` removes the agent, the `claude-tab` link and the
+app. It leaves `~/.cache/claude-safari`, the extension's stored settings and any
+`claude mcp add` registration (`claude mcp remove claude-safari`). A hub that an
+MCP session started itself is not under launchd and keeps running:
+`pkill -f 'claude-safari-bridge.js --serve'`.
 
 To build without touching an installed copy — a test build, a CI check — give
 it a scratch directory:
@@ -119,7 +123,8 @@ the first turn of a session automatically.
   so the panel is only visible once you leave the overview.
 - **Image and video attachments** — the `+` button, paste, or drag-drop (max 4
   files / 6 chips in total; images up to 10 MB, videos up to 25 MB). The bridge
-  writes them to `~/.cache/claude-safari/attachments` (pruned after 2 days) and
+  writes them to `~/.cache/claude-safari/attachments` (entries older than 2 days
+  are removed when the hub next starts) and
   pre-authorizes reads of ONLY that directory (`--allowedTools`, terminated
   with `--` because the flag is variadic and would otherwise swallow the
   prompt). Images are genuinely seen (Claude Code file reads are multimodal;
@@ -213,8 +218,11 @@ server**, so a Claude Code session gets tools that act in the tabs you already
 have open:
 
 ```sh
-claude mcp add claude-safari -- node "$PWD/bridge/claude-safari-bridge.js"
+claude mcp add --scope user claude-safari -- node "$PWD/bridge/claude-safari-bridge.js"
 ```
+
+Without `--scope user`, Claude Code registers the server for the current
+project only.
 
 | Tool | What it does | Arguments |
 |---|---|---|
@@ -230,8 +238,9 @@ claude mcp add claude-safari -- node "$PWD/bridge/claude-safari-bridge.js"
 A `tabId` or `windowId` from `tabs` pins a call to one tab or window, and to
 the profile that listed it; there is no close-tab tool. Since 0.43:
 
-- **Frames.** `content.js` runs in every frame (`all_frames`,
-  `match_about_blank`), and read, click, fill, eval and upload take a frame:
+- **Frames.** `content.js` runs in every frame (`all_frames`; the manifest also
+  asks for `match_about_blank`, which Xcode 27.3's converter reports as
+  unsupported by Safari), and read, click, fill, eval and upload take a frame:
   `frameUrl` acts in the ONE frame whose URL contains that text, and is
   refused when none or several do. Safari gives the extension no frame list
   without the `webNavigation` permission, which it does not ask for, so every
@@ -344,10 +353,11 @@ actually comes from. A hub shared by several devices ([HOSTING.md](../HOSTING.md
 merges every device's copies into one list the same way; that is the shape of
 a shared hub, not a bug.
 
-`SAFARI-MCP-EVALUATION.md` is a measured, tool-by-tool comparison with Apple's
-own `safaridriver --mcp`, which is a WebDriver session: its own automation
-window, no cookies, no logins, no way to pick a profile. Rule of thumb:
-`safaridriver --mcp` for clean-room work, this bridge for "as me" work.
+`SAFARI-MCP-EVALUATION.md` is a dated snapshot (2026-09-02) comparing this
+bridge tool by tool with Apple's own `safaridriver --mcp`, which is a WebDriver
+session: its own automation window, no cookies, no logins, no way to pick a
+profile. Rule of thumb: `safaridriver --mcp` for clean-room work, this bridge
+for "as me" work.
 
 ## `claude-tab`: push a tab into a Claude session
 
@@ -498,8 +508,8 @@ drops the callback above it.
 a playing stream once the user has interacted with the page, or with the
 embedding page for an iframe; WebKit only allows unmuted playback while a
 gesture is being handled in the element's own document, and pauses the element
-otherwise. On the App Accessibility scanner the device runs in a cross-origin
-iframe the user never clicked, so the iOS ReplayKit stream froze on its first
+otherwise. On a device-streaming site the device runs in a cross-origin
+iframe the user never clicked, so the video stream froze on its first
 frame the moment the viewer turned its audio on (measured 2026-11-06, Safari
 27.3). For elements whose `srcObject` is a `MediaStream` only, and only when
 Safari actually refuses: a refused unmute is undone (muted, playing again), an
@@ -548,7 +558,9 @@ Heroku, or a VM).
 ## Build contract
 
 Everything a packaging system needs to build this repo unattended. All inputs
-are optional and every default is the standalone behaviour.
+are optional and every default is the standalone behaviour. The two
+`SAFARI_UA*` inputs apply to `build-app.sh` only; `build-ios.sh` ships the
+committed `ua-chrome.js`.
 
 | Input | Default | Effect |
 |---|---|---|
@@ -567,7 +579,8 @@ are optional and every default is the standalone behaviour.
 | `BRIDGE_CODEX_PANEL` | unset | Set to `1` to offer Codex in the panel. Hosted deployments also need a scoped `CODEX_API_KEY` in their secret store. |
 | `BRIDGE_CODEX_REQUIRE_API_KEY` | unset | Set to `1` on hosted deployments so Codex is advertised only when `CODEX_API_KEY` is present. Local and mesh-bound Macs leave it unset and use the CLI's normal login. |
 | `CLAUDE_BIN` | `~/.local/bin/claude`, else `claude` | The CLI the hub spawns for panel turns. |
-| `CODEX_BIN` | `codex` | The Codex CLI the hub spawns for Codex panel turns. |
+| `CODEX_BIN` | `~/.local/bin/codex`, else `codex` | The Codex CLI the hub spawns for Codex panel turns. Under launchd the `PATH` is minimal, so set this (or `CLAUDE_BIN`) when the CLI lives elsewhere. |
+| `CLAUDE_SAFARI_UPLOAD_ROOTS` | see the upload tool | Read by the MCP server, not the hub: colon-separated directories a `path` upload may read. |
 
 `install.sh` copies `BRIDGE_BIND`, `BRIDGE_PORT`, `BRIDGE_TOKEN`,
 `BRIDGE_PANEL_TOOLS`, `BRIDGE_CODEX_PANEL`, `BRIDGE_CODEX_REQUIRE_API_KEY`, `CLAUDE_BIN` and `CODEX_BIN` out of
@@ -615,8 +628,9 @@ Identifiers, and how to change them:
   extension's endpoints) answer **POST only** and accept only a missing Origin
   or a `safari-web-extension://` one; `/call` and `/status` (the CLI side)
   require both a missing Origin and a missing `Sec-Fetch-Site`; `/health` is a
-  GET readable by anyone who can reach the port, and returns only `ok`, `port`
-  and `panelTools`. Change the port with `BRIDGE_PORT`, and the extension's
+  GET with no Origin check that returns `ok`, `port`, `panelTools` and which
+  providers are enabled. With `BRIDGE_TOKEN` set, every endpoint, `/health`
+  included, also needs the token. Change the port with `BRIDGE_PORT`, and the extension's
   default in `HUB_DEFAULT` (`extension/background.js`) to match — or leave the
   extension alone and set the hub URL in the panel's gear.
 - **`/pull` became POST in extension 0.35.** A hub and an extension across that
@@ -705,10 +719,9 @@ requests per second). Two consequences, both handled rather than hidden:
 Neither the badge nor the tools can clear the stale copy, and quitting Safari
 does not: it came back each time here.
 
-**A tool call lands in the wrong Safari profile.** One hub serves every
-profile's extension instance and the first to poll answers. Disable the
-extension in the profile that should stay out, or pin a `tabId` from
-`claude_safari_tabs`.
+**A tool call lands in the wrong Safari profile.** A call that names no tab goes
+to the copy that owns the active tab. Pin a `tabId` from `claude_safari_tabs`,
+or name each profile on the extension's Settings page and pass `profile`.
 
 **A listed site still shows "unsupported browser".** The page load beat the
 extension (a cold Safari launch). Reload. If every load does it, check the rule
@@ -750,9 +763,15 @@ BRIDGE_PANEL_TOOLS=all bash install.sh --bridge-only
 
 The current mode is reported by `GET /health` and `GET /status` as
 `panelTools`, and `install.sh` prints it after installing. **This gate applies
-only to the panel.** The stdio MCP mode keeps every tool, because that path
-runs inside an interactive Claude Code session, which prompts you before each
-call — a human is in the loop there and is not in the panel.
+only to the panel.** The stdio MCP mode keeps every tool: whether a call is
+confirmed first is up to the MCP client's permission settings, and a session in
+bypass mode or a headless caller asks nobody.
+
+The gate is a list of pre-approvals (`--allowedTools`), not a sandbox. A panel
+turn runs your own `claude` CLI, which also loads your settings: allow rules,
+hooks and the permission mode in `~/.claude` apply to it. If those already allow
+the other Safari tools, shell commands or file edits, a panel turn can use them
+too.
 
 Even at `read`, treat a panel reply about a hostile page as untrusted output:
 the page's text is in the prompt, so it can shape what Claude says to you.
@@ -782,8 +801,10 @@ The hub binds `127.0.0.1` only by default.
 - So a web page can neither drain queued tool calls, forge results, start a
   chat turn, nor invoke browser-control tools.
 
-`eval`/`fill` run with page-level DOM access by design (that is the feature);
-only local callers can reach them.
+`eval`/`fill` run with page-level DOM access by design (that is the feature).
+These checks keep web pages out; they are not authentication. With no
+`BRIDGE_TOKEN` set, any program on the Mac, under any user account, can call the
+hub.
 
 The panel asks for no third-party network service: tab icons come from the tab
 itself (`tabs.favIconUrl`, already fetched by Safari), not from a favicon
@@ -798,12 +819,6 @@ claude as the server's account", so keep that host single-purpose, and set
 
 ## Roadmap
 
-- Profile-aware hub: each profile runs its own extension instance, so tag the
-  instance in the gear and let tools take a `profile` argument; the hub then
-  routes a call to the right long-poll.
-- `claude_safari_upload`: real files into a real tab — the Mac reads the file,
-  the content script assigns it through a `DataTransfer`, so any upload form
-  works without the native file panel.
 - Streaming replies (`--output-format stream-json` relayed over SSE) instead of
   one reply per turn.
 - Ask about the selection: a floating "Ask Claude" on text selection, and the

@@ -32,11 +32,16 @@ friends all qualify), no cloud is involved at all: the phone joins the mesh and
 talks to the Mac's bridge directly. The trade: chats only work while the Mac is
 awake.
 
+One limit: the MCP server always calls the hub at `127.0.0.1`, so while the hub
+is bound to a mesh IP the `claude_safari_*` tools (from Claude Code on the Mac,
+and from panel turns) cannot reach it. Chat still works. The Mac's own panel
+also needs the hub URL and token below.
+
 1. On the phone/iPad: install the VPN client, sign into the same account, and
    note the Mac's mesh IP.
 2. On the Mac, re-install the agent with the two envs set. `install.sh` copies
-   `BRIDGE_BIND`, `BRIDGE_PORT`, `BRIDGE_TOKEN`, `BRIDGE_PANEL_TOOLS` and
-   `CLAUDE_BIN` out of its own environment into the plist it renders:
+   the `BRIDGE_*` settings, `CLAUDE_BIN` and `CODEX_BIN` out of its own
+   environment into the plist it renders:
 
    ```sh
    BRIDGE_BIND=<mesh-ip> BRIDGE_TOKEN=$(openssl rand -hex 24) \

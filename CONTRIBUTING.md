@@ -2,7 +2,8 @@
 
 Thanks for helping improve Claude for Safari. Please start with an issue when
 you want to propose a substantial change, so the problem and approach are
-clear before implementation.
+clear before implementation. Everyone taking part follows the
+[code of conduct](CODE_OF_CONDUCT.md).
 
 ## Before you open a pull request
 
@@ -14,14 +15,25 @@ clear before implementation.
   design. Changes that affect permissions, network access, or data handling
   should explain the user-facing effect in the pull request.
 
-Run the automated tests from the repository root:
+Run the automated tests from the repository root; CI runs the same command on
+every pull request:
 
 ```sh
 node --test test/*.test.js
 ```
 
-The Safari app and iOS wrapper need Xcode and a local Safari installation to
-build or test. If your change affects either, describe the manual checks you
+They need no Safari or Xcode. They start their own hubs on spare ports with a
+temporary `HOME`.
+
+To check that the macOS app still compiles (needs full Xcode; rebuilds `app/`
+and installs nothing):
+
+```sh
+bash build-app.sh --build-only
+```
+
+`bash install.sh` replaces your installed app and restarts your hub. If your
+change affects the Safari app or the iOS wrapper, describe the manual checks you
 were able to perform and any checks you could not run.
 
 ## Pull requests
