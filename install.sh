@@ -80,6 +80,13 @@ EOF
   exit 0
 fi
 
+# The hub refuses a shorter token, and re-rendering the agent with one would
+# replace a working hub with one that cannot start.
+if [ "$DO_BRIDGE" -eq 1 ] && [ -n "${BRIDGE_TOKEN:-}" ] && [ "${#BRIDGE_TOKEN}" -lt 32 ]; then
+  echo "ERROR: BRIDGE_TOKEN is shorter than 32 characters (openssl rand -hex 24)" >&2
+  exit 1
+fi
+
 # ── The app ───────────────────────────────────────────────────────────────────
 if [ "$DO_APP" -eq 1 ]; then
   echo "== building and installing $APP_NAME =="
@@ -156,15 +163,21 @@ if [ "$DO_BRIDGE" -eq 1 ]; then
   # bind, with the token when one was configured -- /health is token-gated like
   # every other endpoint.
   HOST="${BRIDGE_BIND:-127.0.0.1}"
-  CURL_AUTH=()
-  [ -n "${BRIDGE_TOKEN:-}" ] && CURL_AUTH=(-H "Authorization: Bearer $BRIDGE_TOKEN")
+  # The token reaches curl from a file descriptor: an argument shows in ps.
+  hub_health() {
+    if [ -n "${BRIDGE_TOKEN:-}" ]; then
+      curl -fsS -H @<(printf 'Authorization: Bearer %s\n' "$BRIDGE_TOKEN") "http://$HOST:$PORT/health"
+    else
+      curl -fsS "http://$HOST:$PORT/health"
+    fi
+  }
   ok=0
   for _ in 1 2 3 4 5 6 7 8 9 10; do
-    if curl -fsS "${CURL_AUTH[@]}" "http://$HOST:$PORT/health" >/dev/null 2>&1; then ok=1; break; fi
+    if hub_health >/dev/null 2>&1; then ok=1; break; fi
     sleep 0.5
   done
   if [ "$ok" -eq 1 ]; then
-    MODE="$(curl -fsS "${CURL_AUTH[@]}" "http://$HOST:$PORT/health" 2>/dev/null \
+    MODE="$(hub_health 2>/dev/null \
       | /usr/bin/python3 -c 'import json,sys; print(json.load(sys.stdin).get("panelTools","?"))' 2>/dev/null || echo "?")"
     echo "bridge hub answering on http://$HOST:$PORT/health (panel tool grant: $MODE)"
   else

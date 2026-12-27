@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # One-shot bridge-hub server setup for a fresh Ubuntu VM (Path 2 in
-# ../HOSTING.md): Node LTS + the Claude CLI + the dependency-free hub as a
-# systemd service, fronted by Caddy for automatic TLS.
+# ../HOSTING.md): Node 24 + the Claude CLI at the version hosting/vps pins +
+# the dependency-free hub as a systemd service, fronted by Caddy for automatic TLS.
 #
 # Run AS ROOT on the VM, with the two secrets and the domain in the
 # environment — nothing is baked into this file. Read the secrets rather than
@@ -24,18 +24,23 @@ set -euo pipefail
 : "${BRIDGE_TOKEN:?set BRIDGE_TOKEN (openssl rand -hex 24)}"
 : "${CLAUDE_CODE_OAUTH_TOKEN:?set CLAUDE_CODE_OAUTH_TOKEN (claude setup-token)}"
 : "${BRIDGE_DOMAIN:?set BRIDGE_DOMAIN (a name pointing at this VM)}"
+# The hub refuses a shorter one, so say so before anything is installed.
+[ "${#BRIDGE_TOKEN}" -ge 32 ] || { echo "BRIDGE_TOKEN is shorter than 32 characters (openssl rand -hex 24)" >&2; exit 1; }
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 BRIDGE_SRC="$HERE/../bridge/claude-safari-bridge.js"
-[ -f "$BRIDGE_SRC" ] || { echo "bridge source not found beside this script" >&2; exit 1; }
+APP_JOBS_SRC="$HERE/../bridge/app-jobs.js"   # /app/* jobs, loaded when BRIDGE_APP_TOKEN is set
+EIDER_SRC="$HERE/../bridge/eider-manifest.js" # /eider/manifest/*, loaded when EIDER_MANIFEST_SECRET is set
+[ -f "$BRIDGE_SRC" ] && [ -f "$APP_JOBS_SRC" ] && [ -f "$EIDER_SRC" ] || { echo "bridge source not found beside this script" >&2; exit 1; }
 
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -qq
 apt-get install -y -qq ca-certificates curl gnupg
 
-# Node LTS from nodesource (Ubuntu's node is often too old for the CLI).
+# Node from nodesource (Ubuntu's node is often too old for the CLI), on the
+# line the Heroku hub runs.
 if ! command -v node >/dev/null 2>&1; then
-  curl -fsSL https://deb.nodesource.com/setup_22.x | bash -
+  curl -fsSL https://deb.nodesource.com/setup_24.x | bash -
   apt-get install -y -qq nodejs
 fi
 
@@ -53,7 +58,16 @@ fi
 # home is the persistent disk that keeps --resume continuity across reboots.
 id -u bridge >/dev/null 2>&1 || useradd -m -s /bin/bash bridge
 install -o bridge -g bridge -m 0755 "$BRIDGE_SRC" /home/bridge/claude-safari-bridge.js
-sudo -u bridge npm install -g --prefix /home/bridge/.npm-global @anthropic-ai/claude-code >/dev/null
+install -o bridge -g bridge -m 0644 "$APP_JOBS_SRC" /home/bridge/app-jobs.js
+install -o bridge -g bridge -m 0644 "$EIDER_SRC" /home/bridge/eider-manifest.js
+# app-jobs.js requires it. No TeX engine is installed on this path, so the hub
+# does not offer the résumé build jobs (docs/APP-JOBS.md).
+install -o bridge -g bridge -m 0644 "$HERE/../bridge/resume-tex.js" /home/bridge/resume-tex.js
+# The CLI comes from the committed lockfile: the version this code was tested
+# with, checksummed, not whatever is newest on the day.
+install -d -o bridge -g bridge -m 0755 /home/bridge/cli
+install -o bridge -g bridge -m 0644 "$HERE/vps/package.json" "$HERE/vps/package-lock.json" /home/bridge/cli/
+sudo -H -u bridge sh -c 'cd /home/bridge/cli && npm ci --no-audit --no-fund' >/dev/null
 
 # Secrets live in an EnvironmentFile the unit reads, 0600 root-owned.
 install -m 0600 /dev/null /etc/claude-bridge.env
@@ -78,8 +92,10 @@ EnvironmentFile=/etc/claude-bridge.env
 Environment=BRIDGE_BIND=127.0.0.1
 Environment=BRIDGE_PORT=29170
 Environment=BRIDGE_PANEL_TOOLS=read
-Environment=PATH=/home/bridge/.npm-global/bin:/usr/local/bin:/usr/bin:/bin
-Environment=CLAUDE_BIN=/home/bridge/.npm-global/bin/claude
+Environment=PATH=/home/bridge/cli/node_modules/.bin:/usr/local/bin:/usr/bin:/bin
+Environment=CLAUDE_BIN=/home/bridge/cli/node_modules/.bin/claude
+# The CLI would otherwise update itself past the pinned version.
+Environment=DISABLE_AUTOUPDATER=1
 ExecStart=/usr/bin/node /home/bridge/claude-safari-bridge.js --serve
 Restart=always
 RestartSec=3
@@ -99,7 +115,8 @@ systemctl enable --now claude-bridge
 systemctl restart caddy
 
 sleep 2
-if curl -fsS -H "Authorization: Bearer $BRIDGE_TOKEN" "http://127.0.0.1:29170/health" >/dev/null; then
+# The header is read from a file descriptor: an argument shows in ps.
+if curl -fsS -H @<(printf 'Authorization: Bearer %s\n' "$BRIDGE_TOKEN") "http://127.0.0.1:29170/health" >/dev/null; then
   echo "hub up. Panel gear settings on each device:"
   echo "  Hub URL:  https://$BRIDGE_DOMAIN"
   echo "  Token:    (the BRIDGE_TOKEN you passed in)"

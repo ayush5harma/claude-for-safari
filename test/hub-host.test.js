@@ -111,7 +111,8 @@ test("loopback Host names are served as before, with or without a port", async (
 // front of a loopback bind (hosting/setup-bridge-server.sh). Both set a token,
 // which a rebound page does not have.
 test("a hub with a token answers its own domain, and only with the token", async (t) => {
-  const token = "test-token-for-the-host-check";
+  // At least 32 characters: a hub refuses to start with a shorter token.
+  const token = "test-token-for-the-host-check-0123456789";
   const port = await startHub(t, { BRIDGE_TOKEN: token });
   const host = "bridge.example.com";
   const ok = await send(port, "GET", "/health", { host, authorization: "Bearer " + token });

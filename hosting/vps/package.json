@@ -1,0 +1,8 @@
+{
+  "name": "claude-safari-bridge-vps",
+  "private": true,
+  "engines": { "node": "24.x" },
+  "dependencies": {
+    "@anthropic-ai/claude-code": "2.1.358"
+  }
+}

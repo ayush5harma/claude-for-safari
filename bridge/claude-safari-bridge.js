@@ -32,6 +32,21 @@
 //     which is what stops DNS rebinding (see hostOk).
 //   - BRIDGE_PANEL_TOOLS caps what a chat turn may do in the browser, because
 //     a panel turn's prompt contains page text nobody vetted. Default "read".
+//   - /app/* (bridge/app-jobs.js, docs/APP-JOBS.md) exists only when
+//     BRIDGE_APP_TOKEN is set, takes that token and no other, serves native
+//     clients only (no Origin, no Sec-Fetch-Site), and the app token opens
+//     nothing outside /app/*. Its one reach into the browser is the terms
+//     jobs' Safari fallback, off unless BRIDGE_APP_SAFARI_FALLBACK=1 and then
+//     fenced (see THE SAFARI FALLBACK below).
+//   - BRIDGE_APP_ONLY=1 is for a hub that serves only the app: every route but
+//     /app/* and GET /health answers 404, so the browser bridge, the chat
+//     panel and the Codex panel are not there to be attacked.
+//   - A configured token is at least 32 characters, and a failed
+//     authentication is counted and logged, never with what was sent.
+//   - /eider/manifest/<secret>.plist (bridge/eider-manifest.js) exists only
+//     when EIDER_MANIFEST_SECRET is set. It is the one public route: no
+//     Bearer token, gated by its path secret, and it only writes an install
+//     manifest for an IPA the iPhone serves itself on a private IPv4 address.
 
 "use strict";
 const http = require("node:http");
@@ -69,6 +84,28 @@ const CODEX_PANEL = process.env.BRIDGE_CODEX_PANEL === "1";
 const CODEX_API_KEY = process.env.CODEX_API_KEY || "";
 delete process.env.CODEX_API_KEY;
 const CODEX_REQUIRE_API_KEY = process.env.BRIDGE_CODEX_REQUIRE_API_KEY === "1";
+// The companion app's token, captured and removed from the ambient environment
+// like CODEX_API_KEY: every panel turn's claude and its MCP child inherit the
+// hub's environment, and none of them has a use for it.
+const APP_TOKEN = process.env.BRIDGE_APP_TOKEN || "";
+delete process.env.BRIDGE_APP_TOKEN;
+// Short enough tokens can be guessed over the internet; `openssl rand -hex 24`
+// gives 48.
+const TOKEN_MIN = 32;
+// Only "1" turns it on, and anything but "0" or unset stops the hub: "true"
+// read as off would publish the browser bridge the owner asked to close.
+const APP_ONLY_SETTING = process.env.BRIDGE_APP_ONLY || "";
+const APP_ONLY = APP_ONLY_SETTING === "1";
+// Failed authentications written per minute before only every 100th is.
+const AUTH_LOG_PER_MINUTE = 10;
+const AUTH_LOG_EVERY = 100;
+// The Eider install manifest's path secret (bridge/eider-manifest.js), taken
+// out of the ambient environment for the same reason as the app token.
+const EIDER_MANIFEST_SECRET = process.env.EIDER_MANIFEST_SECRET || "";
+delete process.env.EIDER_MANIFEST_SECRET;
+// A statement is at most 200,000 characters; JSON escaping can grow that
+// several-fold for non-ASCII text, and nothing else in an app request is large.
+const APP_BODY_MAX = 2 * 1024 * 1024;
 
 // ── Several extension instances, one hub ──────────────────────────────────────
 // Safari runs one copy of the extension PER PROFILE, and every copy long-polls
@@ -642,8 +679,21 @@ async function saveAttachments(list) {
 
 // ── Hub mode ──────────────────────────────────────────────────────────────────
 function runHub() {
-  pruneAttachments();
-  writeChatMcpConfig();
+  const refuse = (why) => {
+    process.stderr.write("claude-safari-bridge: refusing to start: " + why + "\n");
+    process.exit(1);
+  };
+  if (!["", "0", "1"].includes(APP_ONLY_SETTING)) refuse("BRIDGE_APP_ONLY must be 1, 0 or unset");
+  if (APP_ONLY && !APP_TOKEN) refuse("BRIDGE_APP_ONLY needs BRIDGE_APP_TOKEN, the only token such a hub answers to");
+  for (const [name, value] of [["BRIDGE_TOKEN", TOKEN], ["BRIDGE_APP_TOKEN", APP_TOKEN]]) {
+    if (value && value.length < TOKEN_MIN) {
+      refuse(name + " is shorter than " + TOKEN_MIN + " characters; mint one with: openssl rand -hex 24");
+    }
+  }
+  if (!APP_ONLY) {
+    pruneAttachments();
+    writeChatMcpConfig();
+  }
   const anyQueue = [];            // calls for whichever instance polls next
   const waiters = new Map();      // id -> { respond, timer, inst }
   const instances = new Map();    // instance id -> { iid, slot, parked, queue, lastPullAt }
@@ -797,12 +847,28 @@ function runHub() {
   const hostOk = (req) => !!TOKEN || LOOPBACK_HOST.test(String(req.headers.host || ""));
   // Bearer gate, on EVERY endpoint when a token is configured. Constant-time
   // compare: an equality that short-circuits leaks the prefix by timing.
-  const tokenOk = (req) => {
-    if (!TOKEN) return true;
-    const h = String(req.headers.authorization || "");
-    const want = Buffer.from("Bearer " + TOKEN);
-    const got = Buffer.from(h);
+  const bearerIs = (req, secret) => {
+    const want = Buffer.from("Bearer " + secret);
+    const got = Buffer.from(String(req.headers.authorization || ""));
     return got.length === want.length && crypto.timingSafeEqual(got, want);
+  };
+  const tokenOk = (req) => !TOKEN || bearerIs(req, TOKEN);
+  // Failed authentications, so guessing and probing show in the log. The line
+  // quotes nothing the caller sent, the path included: a token can be anywhere
+  // by mistake. A flood writes only every AUTH_LOG_EVERY-th line, so it cannot
+  // fill a log disk, and the running total in each line keeps the count.
+  let authFailures = 0;
+  let authMinute = 0;       // when the current minute of lines began
+  let authLines = 0;
+  const unauthorized = (req, res, where, send = json) => {
+    authFailures += 1;
+    if (Date.now() - authMinute >= 60000) { authMinute = Date.now(); authLines = 0; }
+    if (authLines < AUTH_LOG_PER_MINUTE || authFailures % AUTH_LOG_EVERY === 0) {
+      authLines += 1;
+      process.stderr.write("claude-safari-bridge: authentication failed on " + where + " (" +
+        (req.headers.authorization ? "wrong" : "no") + " credentials), " + authFailures + " since start\n");
+    }
+    return send(res, 401, { error: "unauthorized" });
   };
 
   // Answer a waiter once and clean up everything attached to its id. The
@@ -947,28 +1013,237 @@ function runHub() {
     return withSlot(await dispatch(inst, tool, route.args));
   };
 
-  const readBody = (req) => new Promise((resolve, reject) => {
-    let data = "";
+  // Buffers, decoded once at the end, and a cap in BYTES. Appending each chunk
+  // to a string decoded it on its own, so a multi-byte character split across
+  // two chunks arrived as two U+FFFD (a rupee sign in a statement, measured by
+  // the test that pins this), and the cap counted characters, letting up to
+  // three times max bytes of non-ASCII text through.
+  const readBody = (req, max = MAX_BODY) => new Promise((resolve, reject) => {
+    const chunks = [];
+    let size = 0;
     let done = false;
     const fail = (e) => { if (done) return; done = true; reject(e); };
     req.on("data", (c) => {
-      data += c;
+      if (done) return;
+      size += c.length;
       // destroy() emits "aborted"/"close", not necessarily "error", so the
       // promise has to be settled HERE: without this the request handler
       // awaited a promise that never resolved and the connection leaked.
-      if (data.length > MAX_BODY) { req.destroy(); fail(new Error("request body too large")); }
+      if (size > max) { req.destroy(); fail(new Error("request body too large")); return; }
+      chunks.push(c);
     });
-    req.on("end", () => { if (done) return; done = true; try { resolve(JSON.parse(data || "{}")); } catch (e) { reject(e); } });
+    req.on("end", () => {
+      if (done) return;
+      done = true;
+      try { resolve(JSON.parse(Buffer.concat(chunks).toString("utf8") || "{}")); } catch (e) { reject(e); }
+    });
     req.on("error", fail);
     req.on("aborted", () => fail(new Error("request aborted")));
   });
+
+  // ── App jobs (/app/*; bridge/app-jobs.js, docs/APP-JOBS.md) ─────────────────
+  // Required only when switched on, so a deployment that ships this file
+  // alone keeps working until it sets BRIDGE_APP_TOKEN.
+  let appJobs = null;
+  let appMod = null;
+  if (APP_TOKEN) {
+    // One token for both would undo the separation: the phone's token must
+    // not be able to drive the browser (beyond the opt-in, capped fallback).
+    if (APP_TOKEN === TOKEN) refuse("BRIDGE_APP_TOKEN equals BRIDGE_TOKEN; give the app its own token");
+    try {
+      appMod = require(path.join(__dirname, "app-jobs.js"));
+    } catch (e) {
+      refuse("BRIDGE_APP_TOKEN is set but app-jobs.js did not load from beside the bridge (" + e.message + ")");
+    }
+    // THE SAFARI FALLBACK, OFF UNLESS BRIDGE_APP_SAFARI_FALLBACK=1. With it
+    // on, the app token can make the owner's Safari load pages, which is
+    // exactly what this token is otherwise kept from, so the reach is fenced:
+    // only for a source whose direct fetch failed in a way a browser can get
+    // past (app-jobs.js, browserCanFix), only allowlisted URLs, at most
+    // safariPerJob pages per job and safariPerHour per hour, and ONE
+    // background tab per job: opened with newTab true, active false (the same
+    // routing a /call uses, so it lands in the owner's current window without
+    // changing what it shows), re-navigated for the job's later sources, and
+    // sent to about:blank when the job ends. The extension has no close op,
+    // so the blank tab stays; adding one is a follow-up (docs/APP-JOBS.md).
+    // Before it re-navigates or blanks the tab the bridge lists the tabs, and
+    // a tab the owner has since switched to (it is the one its window shows)
+    // or closed is left alone: the next source opens a fresh background tab
+    // and the blanking is skipped, so the page the owner is reading never
+    // changes under them. The list and the navigate are two calls, so a
+    // switch in between still lands; that window is a few milliseconds.
+    // navigate answers before the page has loaded, hence the settle wait
+    // before each read.
+    const SAFARI_SETTLE_MS = 2500;
+    const SAFARI_READS = 8;
+    const safariSession = () => {
+      let tabId = null;
+      let chain = Promise.resolve();
+      // Every call on the job's tab runs after the one before, including one
+      // the job stopped waiting for at its deadline or a DELETE, so the blank
+      // page release() loads is always the tab's last navigation, and a first
+      // navigate that answers late still records the tab it opened. argsOf
+      // runs (and may await) when the call's turn comes; null skips the call.
+      const call = (tool, argsOf, after = (r) => r) => {
+        const p = chain.then(async () => { const args = await argsOf(); return args ? routeCall(tool, args) : null; }).then(after);
+        chain = p.catch(() => {});
+        return p;
+      };
+      // Whether the job's tab can be driven: "ok" (still open, in the
+      // background), "shown" (the owner switched to it) or "gone". A listing
+      // that fails or lacks the tab counts as "gone", never as ok: the tab
+      // would be left alone and the job would open another. In a hub with
+      // several Safari profiles the listing can number a tab no profile has
+      // reached yet under another profile's id; that too only costs an extra
+      // tab, never a touch of one the owner has.
+      const tabState = async () => {
+        const r = await routeCall("tabs", {});
+        const tab = r && Array.isArray(r.result) ? r.result.find((x) => x && x.tabId === tabId) : null;
+        return !tab ? "gone" : tab.active ? "shown" : "ok";
+      };
+      const read = async (url, { deadline, isCancelled }) => {
+        const step = (p) => appMod.within(p, deadline, isCancelled);
+        const nav = await step(call("navigate",
+          async () => {
+            // The owner took the tab or closed it: leave it, open another.
+            if (tabId !== null && (await tabState()) !== "ok") tabId = null;
+            return tabId === null ? { url, newTab: true, active: false } : { url, tabId, newTab: false, active: false };
+          },
+          (r) => {
+            if (tabId === null && r && r.result && typeof r.result.tabId === "number") tabId = r.result.tabId;
+            return r;
+          }));
+        if (nav.error) throw new Error(nav.error);
+        if (tabId === null) throw new Error("the extension opened no tab");
+        let page = null;
+        let last = "no read answered";
+        for (let i = 0; i < SAFARI_READS; i++) {
+          await step(new Promise((r) => setTimeout(r, SAFARI_SETTLE_MS)));
+          const r = await step(call("read", () => ({ tabId, maxChars: appMod.FETCH.maxBytes })));
+          if (r.error) { last = r.error; continue; }
+          page = r.result || null;
+          if (page && /^https:/.test(String(page.url || "")) && String(page.text || "").trim().length >= appMod.FETCH.minText) break;
+        }
+        if (!page) throw new Error(last);
+        return { url: page.url, title: page.title, text: page.text };
+      };
+      const release = () => call("navigate", async () =>
+        (tabId !== null && (await tabState()) === "ok" ? { url: "about:blank", tabId, newTab: false, active: false } : null));
+      return { read, release };
+    };
+    try {
+      appJobs = appMod.createAppJobs({
+        claudeBin,
+        fetchDomains: process.env.BRIDGE_APP_FETCH_DOMAINS,
+        shopDomains: process.env.BRIDGE_APP_SHOP_DOMAINS,
+        rateDomains: process.env.BRIDGE_APP_RATE_DOMAINS,
+        jobDomains: process.env.BRIDGE_APP_JOB_DOMAINS,
+        // PDF builds, off unless BRIDGE_APP_TEX=1; then the résumé jobs' TeX
+        // engine (unset, the one the deploy installs).
+        appTex: process.env.BRIDGE_APP_TEX,
+        // The only preambles and body commands it builds (hosting/tex-approve.mjs).
+        texPreambles: process.env.BRIDGE_APP_TEX_PREAMBLES,
+        texCommands: process.env.BRIDGE_APP_TEX_COMMANDS,
+        tectonic: process.env.BRIDGE_APP_TECTONIC,
+        timeZone: process.env.BRIDGE_APP_TIME_ZONE || undefined,
+        jobsPerHour: process.env.BRIDGE_APP_JOBS_PER_HOUR,
+        jobsPerDay: process.env.BRIDGE_APP_JOBS_PER_DAY,
+        compilesPerHour: process.env.BRIDGE_APP_COMPILES_PER_HOUR,
+        // An app-only hub has no /pull, so no extension could ever serve it.
+        safari: process.env.BRIDGE_APP_SAFARI_FALLBACK === "1" && !APP_ONLY
+          ? { available: () => currentInstances(liveInstances()).length > 0, session: safariSession } : null,
+      });
+    } catch (e) {
+      refuse(e.message);
+    }
+    // Kill the children, remove their temp dirs and blank the jobs' Safari
+    // tabs on the way down, then die by the same signal so a supervisor sees
+    // what it sent. The tabs need the extension's answer, so the exit waits
+    // for it, at most APP_CLOSE_WAIT_MS; once() hands a second signal back to
+    // the default action, which ends the wait at once.
+    const APP_CLOSE_WAIT_MS = 2000;
+    for (const sig of ["SIGTERM", "SIGINT"]) {
+      process.once(sig, () => {
+        const bound = new Promise((r) => setTimeout(r, APP_CLOSE_WAIT_MS).unref());
+        Promise.race([appJobs.close(), bound]).finally(() => process.kill(process.pid, sig));
+      });
+    }
+  }
+  // ── Eider install manifest (/eider/manifest/*; bridge/eider-manifest.js) ──
+  // Public by necessity (iOS's appstored fetches it with no credentials) and
+  // fenced by its own path secret and strict validation, so it is routed
+  // BEFORE the Bearer gate and owns only its own prefix. Off, and the prefix
+  // falls through to the gate like any other path, unless the secret is set.
+  let eiderManifest = null;
+  if (EIDER_MANIFEST_SECRET && !APP_ONLY) {
+    try {
+      eiderManifest = require(path.join(__dirname, "eider-manifest.js"))
+        .createEiderManifest(EIDER_MANIFEST_SECRET, { log: (line) => process.stderr.write(line + "\n") });
+    } catch (e) {
+      process.stderr.write("claude-safari-bridge: refusing to start: " + e.message + "\n");
+      process.exit(1);
+    }
+  }
+  // App responses carry statement-derived data: no cache may keep them.
+  const appJson = (res, code, obj) => {
+    res.writeHead(code, { "content-type": "application/json", "cache-control": "no-store" });
+    res.end(JSON.stringify(obj));
+  };
+  const handleApp = async (req, res, pathname) => {
+    if (!appJobs) return json(res, 404, { error: "not found" });
+    if (!bearerIs(req, APP_TOKEN)) return unauthorized(req, res, "/app", appJson);
+    // Native clients only. A browser sends one of these on every request (the
+    // caller table above), and the companion app never does; refusing them
+    // keeps a page that somehow learned the token from using it.
+    if (req.headers.origin !== undefined || req.headers["sec-fetch-site"] !== undefined) {
+      return appJson(res, 403, { error: "forbidden: /app/* serves native clients only" });
+    }
+    if (pathname === "/app/health") {
+      return req.method === "GET" ? appJson(res, 200, appJobs.health()) : appJson(res, 405, { error: "method not allowed" });
+    }
+    if (pathname === "/app/jobs") {
+      if (req.method !== "POST") return appJson(res, 405, { error: "method not allowed" });
+      const tooBig = "the request body is larger than " + APP_BODY_MAX / 1048576 + " MB";
+      if (Number(req.headers["content-length"]) > APP_BODY_MAX) return appJson(res, 413, { error: tooBig });
+      let body;
+      try {
+        body = await readBody(req, APP_BODY_MAX);
+      } catch (e) {
+        const big = /too large/.test(String(e && e.message));
+        return appJson(res, big ? 413 : 400, { error: big ? tooBig : "the body is not JSON" });
+      }
+      const out = appJobs.submit(body);
+      return appJson(res, out.status, out.body);
+    }
+    const m = /^\/app\/jobs\/([^/]+)$/.exec(pathname);
+    if (m && req.method === "GET") {
+      const view = appJobs.get(m[1]);
+      return view ? appJson(res, 200, view) : appJson(res, 404, { error: "no such job (a finished job is purged 15 minutes after it ends)" });
+    }
+    if (m && req.method === "DELETE") {
+      return appJobs.remove(m[1]) ? appJson(res, 200, { jobId: m[1].toLowerCase(), deleted: true }) : appJson(res, 404, { error: "no such job" });
+    }
+    return appJson(res, 404, { error: "not found" });
+  };
 
   const server = http.createServer(async (req, res) => {
     try {
       // First, and with an empty body: a refused caller learns nothing. An
       // Upgrade request lands here too, since nothing listens for "upgrade".
       if (!hostOk(req)) { res.writeHead(403); return res.end(); }
-      if (!tokenOk(req)) return json(res, 401, { error: "unauthorized" });
+      const pathname = String(req.url || "").split("?")[0];
+      if (pathname === "/app" || pathname.startsWith("/app/")) return await handleApp(req, res, pathname);
+      // Nothing else exists on an app-only hub. GET /health stays for a
+      // platform's check, which carries no token, so it says only that the hub
+      // is up.
+      if (APP_ONLY) {
+        return req.method === "GET" && pathname === "/health" ? json(res, 200, { ok: true }) : json(res, 404, { error: "not found" });
+      }
+      if (eiderManifest && eiderManifest.owns(pathname)) return eiderManifest.serve(req, res);
+      // The app token opens /app/* and nothing else -- also on a loopback hub
+      // with no BRIDGE_TOKEN, where tokenOk alone would let it through.
+      if (APP_TOKEN && bearerIs(req, APP_TOKEN)) return unauthorized(req, res, "the bridge");
+      if (!tokenOk(req)) return unauthorized(req, res, "the bridge");
       // Cheap reachability probe for the panel's hub-settings status line;
       // token-gated like everything, allowed from any origin (it leaks
       // nothing and performs nothing).
@@ -1215,10 +1490,14 @@ function runHub() {
   });
   // Never expose an unauthenticated hub: it spawns claude with the host's
   // credentials, so off-loopback without a token is refused outright rather
-  // than warned about.
-  if (BIND !== "127.0.0.1" && BIND !== "localhost" && !TOKEN) {
+  // than warned about. An app-only hub needs no BRIDGE_TOKEN: every route that
+  // spawns anything takes the app token, which it cannot start without.
+  if (BIND !== "127.0.0.1" && BIND !== "localhost" && !TOKEN && !APP_ONLY) {
     process.stderr.write("claude-safari-bridge: refusing BRIDGE_BIND=" + BIND + " without BRIDGE_TOKEN\n");
     process.exit(1);
+  }
+  if (APP_ONLY) {
+    process.stderr.write("claude-safari-bridge: app-only: every route but /app/* and GET /health answers 404\n");
   }
   server.listen(PORT, BIND);
 }
