@@ -1224,6 +1224,17 @@ function runHub() {
 }
 
 // ── MCP mode ──────────────────────────────────────────────────────────────────
+// What `initialize` reports (2026-12-27; it said 0.1.0 whatever was checked
+// out). The one version this repo states is the extension manifest's, which
+// build-app.sh and build-ios.sh read too. A copy of this file on its own (the
+// hosted deploys ship nothing else) has no manifest beside it.
+function serverVersion() {
+  try {
+    const manifest = path.join(__dirname, "..", "extension", "manifest.json");
+    return String(JSON.parse(fs.readFileSync(manifest, "utf8")).version || "unknown");
+  } catch { return "unknown"; }
+}
+
 // The arguments several tools share. A tabId or windowId comes from
 // claude_safari_tabs and pins the call to the profile that listed it; a profile
 // alone targets that profile's active tab; a frame picks one frame of the page.
@@ -1375,7 +1386,7 @@ function runMcp() {
         send({ jsonrpc: "2.0", id, result: {
           protocolVersion: (params && params.protocolVersion) || "2024-11-05",
           capabilities: { tools: {} },
-          serverInfo: { name: "claude-safari", version: "0.1.0" },
+          serverInfo: { name: "claude-safari", version: serverVersion() },
         } });
       } else if (method === "notifications/initialized" || String(method).startsWith("notifications/")) {
         // notifications carry no id and expect no response
