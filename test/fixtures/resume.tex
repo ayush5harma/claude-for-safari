@@ -1,0 +1,78 @@
+% A fictional resume for tests: no real person, employer or listing. Its
+% preamble has the shape the build must carry (extarticle at 9pt, an iftex
+% switch, fontspec with the fonts/ paths).
+\documentclass[a4paper,9pt]{extarticle}
+\usepackage{iftex}
+\ifPDFTeX
+  \usepackage[T1]{fontenc}
+  \usepackage[utf8]{inputenc}
+  \input{glyphtounicode}
+  \pdfgentounicode=1
+  \newcommand{\headingfont}{\rmfamily}
+\else
+  \usepackage{fontspec}
+  \IfFontExistsTF{Calibri}{%
+    \setmainfont{Calibri}
+    \newfontfamily\headingfont{Cambria}
+  }{%
+    \setmainfont{Carlito-Regular.ttf}[Path=fonts/, BoldFont=Carlito-Bold.ttf, ItalicFont=Carlito-Italic.ttf, BoldItalicFont=Carlito-BoldItalic.ttf]
+    \newfontfamily\headingfont{Caladea-Regular.ttf}[Path=fonts/, BoldFont=Caladea-Bold.ttf, ItalicFont=Caladea-Italic.ttf, BoldItalicFont=Caladea-BoldItalic.ttf]
+  }
+\fi
+\usepackage[margin=14mm]{geometry}
+\usepackage[hidelinks]{hyperref}
+\usepackage{xcolor}
+\usepackage{enumitem}
+\usepackage[normalem]{ulem}
+\usepackage{tabularx}
+\usepackage{array}
+\usepackage{microtype}
+\usepackage{parskip}
+\definecolor{accent}{HTML}{1F4E79}
+\pagestyle{empty}
+\setlist[itemize]{leftmargin=1.2em, nosep}
+\newcommand{\sectionhead}[1]{\par\vspace{6pt}{\headingfont\large\bfseries\color{accent}#1}\par\vspace{1pt}\hrule\vspace{4pt}}
+\newcommand{\job}[3]{\noindent\begin{tabularx}{\linewidth}{@{}X>{\raggedleft\arraybackslash}p{40mm}@{}}\textbf{#1} -- \textit{#2} & #3\end{tabularx}\par}
+\begin{document}
+\begin{center}
+{\headingfont\LARGE\bfseries Asha Verne}\\[2pt]
+Exampleville \textbar{} asha.verne@example.com \textbar{} +00-00000-00000 \textbar{} \href{https://example.com/asha}{example.com/asha}
+\end{center}
+
+\sectionhead{Summary}
+Software engineer with eight years building on-device and server-side features for consumer apps.
+Works end-to-end, from a first prototype to a well-tested, long-running release.
+
+\sectionhead{Experience}
+\job{Senior Software Engineer}{Lanternfish Labs}{Mar 2022 -- Present}
+\begin{itemize}
+  \item Built an on-device search index in Swift that answers in under 40 ms on a three-year-old phone.
+  \item Cut cold-start time from 2.4 s to 1.1 s by deferring non-essential set-up and measuring every step.
+  \item Led a four-person team that moved the sync service to event-driven processing in Go.
+\end{itemize}
+\job{Software Engineer}{Quillon Systems}{Jul 2019 -- Feb 2022}
+\begin{itemize}
+  \item Wrote the offline-first data layer for a field-service app used by 3,000 technicians.
+  \item Introduced contract tests between the mobile client and the back-end, ending a class of release-day bugs.
+  \item Mentored two interns, both of whom joined full-time.
+\end{itemize}
+\job{Associate Engineer}{Brightwater Studio}{Aug 2017 -- Jun 2019}
+\begin{itemize}
+  \item Shipped a real-time dashboard in TypeScript and React for warehouse throughput.
+  \item Automated the build-and-release pipeline, taking a release from a half-day to 20 minutes.
+\end{itemize}
+
+\sectionhead{Projects}
+\textbf{Tidepool} -- \uline{open-source} reading-list app with on-device ranking; 1,200 weekly users.\par
+\textbf{Kestrel} -- a small command-line tool that finds slow, flaky tests in continuous-integration logs.
+
+\sectionhead{Skills}
+\begin{tabularx}{\linewidth}{@{}p{32mm}X@{}}
+\textbf{Languages} & Swift, Go, TypeScript, Python, SQL \\
+\textbf{Platforms} & iOS, Linux, PostgreSQL, Docker \\
+\textbf{Practices} & test-driven development, code review, on-call, A/B testing \\
+\end{tabularx}
+
+\sectionhead{Education}
+\job{B.Tech, Computer Science}{Exampleville Institute of Technology}{2013 -- 2017}
+\end{document}

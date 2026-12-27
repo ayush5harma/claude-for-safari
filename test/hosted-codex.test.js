@@ -34,13 +34,13 @@ console.log(JSON.stringify({type:"item.completed",item:{type:"agent_message",tex
   const port = 41000 + Math.floor(Math.random() * 1000);
   const hub = spawn(process.execPath, [BRIDGE, "--serve"], {
     env: { ...process.env, HOME: home, BRIDGE_PORT: String(port), BRIDGE_BIND: "127.0.0.1",
-      BRIDGE_TOKEN: "bridge-test-token", BRIDGE_CODEX_PANEL: "1", CODEX_BIN: fake,
+      BRIDGE_TOKEN: "bridge-test-token-for-hosted-codex", BRIDGE_CODEX_PANEL: "1", CODEX_BIN: fake,
       CODEX_API_KEY: "scoped-test-key", CLAUDE_CODE_OAUTH_TOKEN: "must-not-leak" },
     stdio: ["ignore", "ignore", "inherit"],
   });
   t.after(() => { hub.kill(); fs.rmSync(home, { recursive: true, force: true }); });
   const base = `http://127.0.0.1:${port}`;
-  const headers = { authorization: "Bearer bridge-test-token" };
+  const headers = { authorization: "Bearer bridge-test-token-for-hosted-codex" };
   for (let i = 0; i < 100; i++) {
     try { if ((await fetch(base + "/health", { headers })).ok) break; } catch {}
     await new Promise((resolve) => setTimeout(resolve, 30));
@@ -76,7 +76,7 @@ test("an API-key-required hub without a Codex API key does not advertise Codex",
   fs.chmodSync(fake, 0o755);
   const port = 42000 + Math.floor(Math.random() * 1000);
   const env = { ...process.env, HOME: home, BRIDGE_PORT: String(port), BRIDGE_BIND: "127.0.0.1",
-    BRIDGE_TOKEN: "bridge-test-token", BRIDGE_CODEX_PANEL: "1",
+    BRIDGE_TOKEN: "bridge-test-token-for-hosted-codex", BRIDGE_CODEX_PANEL: "1",
     BRIDGE_CODEX_REQUIRE_API_KEY: "1", CODEX_BIN: fake };
   delete env.CODEX_API_KEY;
   const hub = spawn(process.execPath, [BRIDGE, "--serve"], {
@@ -85,7 +85,7 @@ test("an API-key-required hub without a Codex API key does not advertise Codex",
   });
   t.after(() => { hub.kill(); fs.rmSync(home, { recursive: true, force: true }); });
   const base = `http://127.0.0.1:${port}`;
-  const headers = { authorization: "Bearer bridge-test-token" };
+  const headers = { authorization: "Bearer bridge-test-token-for-hosted-codex" };
   for (let i = 0; i < 100; i++) {
     try { if ((await fetch(base + "/health", { headers })).ok) break; } catch {}
     await new Promise((resolve) => setTimeout(resolve, 30));
@@ -102,7 +102,7 @@ test("a mesh-bound local hub can use the CLI login without an API key", async (t
   fs.chmodSync(fake, 0o755);
   const port = 43000 + Math.floor(Math.random() * 1000);
   const env = { ...process.env, HOME: home, BRIDGE_PORT: String(port), BRIDGE_BIND: "0.0.0.0",
-    BRIDGE_TOKEN: "bridge-test-token", BRIDGE_CODEX_PANEL: "1", CODEX_BIN: fake };
+    BRIDGE_TOKEN: "bridge-test-token-for-hosted-codex", BRIDGE_CODEX_PANEL: "1", CODEX_BIN: fake };
   delete env.CODEX_API_KEY;
   delete env.BRIDGE_CODEX_REQUIRE_API_KEY;
   const hub = spawn(process.execPath, [BRIDGE, "--serve"], {
@@ -111,7 +111,7 @@ test("a mesh-bound local hub can use the CLI login without an API key", async (t
   });
   t.after(() => { hub.kill(); fs.rmSync(home, { recursive: true, force: true }); });
   const base = `http://127.0.0.1:${port}`;
-  const headers = { authorization: "Bearer bridge-test-token" };
+  const headers = { authorization: "Bearer bridge-test-token-for-hosted-codex" };
   for (let i = 0; i < 100; i++) {
     try { if ((await fetch(base + "/health", { headers })).ok) break; } catch {}
     await new Promise((resolve) => setTimeout(resolve, 30));

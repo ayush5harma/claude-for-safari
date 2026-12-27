@@ -1,0 +1,53 @@
+% The sample the hub builds to fill tectonic's package cache (resume-tex.js).
+% Jobs build from that cache alone, so whatever a resume may need has to be
+% asked for here: every package, font style and size. A package that is not in
+% this file fails to build with "File not found" until it is added.
+\documentclass[a4paper,9pt]{extarticle}
+\usepackage{iftex}
+\ifPDFTeX
+  \usepackage[T1]{fontenc}
+  \newcommand{\headingfont}{\rmfamily}
+\else
+  \usepackage{fontspec}
+  \setmainfont{Carlito-Regular.ttf}[Path=fonts/, BoldFont=Carlito-Bold.ttf, ItalicFont=Carlito-Italic.ttf, BoldItalicFont=Carlito-BoldItalic.ttf]
+  \newfontfamily\headingfont{Caladea-Regular.ttf}[Path=fonts/, BoldFont=Caladea-Bold.ttf, ItalicFont=Caladea-Italic.ttf, BoldItalicFont=Caladea-BoldItalic.ttf]
+\fi
+\usepackage[margin=14mm]{geometry}
+\usepackage[hidelinks]{hyperref}
+\usepackage{xcolor}
+\usepackage{enumitem}
+\usepackage[normalem]{ulem}
+\usepackage{tabularx}
+\usepackage{array}
+\usepackage{microtype}
+\usepackage{parskip}
+\definecolor{accent}{HTML}{1F4E79}
+\begin{document}
+\section*{Sample \href{https://example.com}{link}}
+\subsection*{Subsection}
+{\headingfont Heading \textbf{bold} \textit{italic} \textbf{\textit{both}} \color{accent} accent}
+
+Plain \textbf{bold} \textit{italic} \textbf{\textit{both}} \textsl{slanted} \textsc{Small Caps} \uline{underlined} \emph{emphasis}
+\textsf{sans \textbf{bold} \textit{italic}} \texttt{mono \textbf{bold} \textit{italic}} \textbar{} \textbullet{} -- ---
+\& \% \$ \# \_
+
+{\tiny tiny} {\scriptsize scriptsize} {\footnotesize footnotesize} {\small small} {\large large} {\Large Large}
+{\LARGE LARGE} {\huge huge} {\Huge Huge}
+
+Math $a_1 + b^{2} \cdot \alpha \sim \sum_{i} x_i \rightarrow \infty \leq \geq \times \pm \bullet \mid \diamond \star$
+
+\begin{itemize}[leftmargin=1.2em, nosep]
+  \item one
+  \begin{itemize}
+    \item two
+  \end{itemize}
+\end{itemize}
+\begin{enumerate}
+  \item three\footnote{a footnote}
+\end{enumerate}
+
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}X r@{}}
+left & right \\
+\hline
+\end{tabularx}
+\end{document}

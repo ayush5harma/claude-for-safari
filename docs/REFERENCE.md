@@ -574,10 +574,19 @@ committed `ua-chrome.js`.
 | `SAFARI_IOS_TEAM`, `SAFARI_IOS_PROFILE`, `SAFARI_IOS_EXPORT_DIR` | auto / auto / `dist/ios` | `build-ios.sh` only. |
 | `BRIDGE_PORT` / `PORT` | `29170` | Hub listen port (`PORT` is what a PaaS injects). |
 | `BRIDGE_BIND` | `127.0.0.1` | Hub bind address. Anything else **requires** `BRIDGE_TOKEN`; the hub exits rather than listen exposed without one. |
-| `BRIDGE_TOKEN` | unset | When set, every request must carry `Authorization: Bearer <token>` (constant-time compare). |
+| `BRIDGE_TOKEN` | unset | When set, every request must carry `Authorization: Bearer <token>` (constant-time compare). At least 32 characters, or the hub refuses to start. A failed authentication is counted and logged, without what was sent. |
+| `BRIDGE_APP_ONLY` | unset (off) | `1` makes every route but `/app/*` and `GET /health` answer 404, for a hub that serves only the companion app. See [APP-JOBS.md](APP-JOBS.md). |
 | `BRIDGE_PANEL_TOOLS` | `read` | What a **panel** turn may do in the browser: `read` (tabs/read/screenshot) or `all`. Reported as `panelTools` by `/health` and `/status`. Does not affect the stdio MCP mode. See [Security](#security). |
 | `BRIDGE_CODEX_PANEL` | unset | Set to `1` to offer Codex in the panel. Hosted deployments also need a scoped `CODEX_API_KEY` in their secret store. |
 | `BRIDGE_CODEX_REQUIRE_API_KEY` | unset | Set to `1` on hosted deployments so Codex is advertised only when `CODEX_API_KEY` is present. Local and mesh-bound Macs leave it unset and use the CLI's normal login. |
+| `BRIDGE_APP_TOKEN` | unset | Turns on `/app/*`, the companion-app jobs, and is the only token those routes accept. It must be at least 32 characters and differ from `BRIDGE_TOKEN`. See [APP-JOBS.md](APP-JOBS.md). |
+| `BRIDGE_APP_FETCH_DOMAINS` | empty | The exact hosts a terms job may fetch from, comma-separated. Empty means terms jobs are refused. See [APP-JOBS.md](APP-JOBS.md). |
+| `BRIDGE_APP_SHOP_DOMAINS` | empty | The retail sites a shopping job may fetch from, comma-separated; each entry admits that host and its `www.` form. Empty means a shopping job fetches nothing and every price it returns is unverified. See [APP-JOBS.md](APP-JOBS.md). |
+| `BRIDGE_APP_RATE_DOMAINS` | empty | The exact hosts a rate job may fetch from, comma-separated. Empty means rate jobs are refused. See [APP-JOBS.md](APP-JOBS.md). |
+| `BRIDGE_APP_JOB_DOMAINS` | empty | The job sites a job search may fetch from and link to, comma-separated; each entry admits that host and its `www.` form. Empty means job searches are refused. See [APP-JOBS.md](APP-JOBS.md#job-sources). |
+| `BRIDGE_APP_SAFARI_FALLBACK` | unset (off) | `1` lets a terms job read a source the hub could not fetch through one background Safari tab per job, capped at 5 pages per job and 20 per hour. See [APP-JOBS.md](APP-JOBS.md). |
+| `BRIDGE_APP_TIME_ZONE` | `UTC` | The owner's IANA time zone: a job's "today" where the request carries no date (`checkedOn` of terms, shopping and rate jobs), and the zone an assistant job names. The hub refuses to start on an unknown zone. |
+| `BRIDGE_APP_JOBS_PER_HOUR` / `BRIDGE_APP_JOBS_PER_DAY` | `60` / `200` | Ceilings on model runs for the app; `0` means none. See [APP-JOBS.md](APP-JOBS.md#ceilings-on-model-runs). |
 | `CLAUDE_BIN` | `~/.local/bin/claude`, else `claude` | The CLI the hub spawns for panel turns. |
 | `CODEX_BIN` | `~/.local/bin/codex`, else `codex` | The Codex CLI the hub spawns for Codex panel turns. Under launchd the `PATH` is minimal, so set this (or `CLAUDE_BIN`) when the CLI lives elsewhere. |
 | `CLAUDE_SAFARI_UPLOAD_ROOTS` | see the upload tool | Read by the MCP server, not the hub: colon-separated directories a `path` upload may read. |

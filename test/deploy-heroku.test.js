@@ -25,7 +25,8 @@ function deploy(t, existingToken) {
 esac`);
   fake("openssl", `printf '%s\\n' "${SECRET}"`);
   fake("git", "exit 0");
-  fake("curl", "exit 0");
+  // The script pipes a new secret to curl on stdin: read it, or the writer sees a broken pipe.
+  fake("curl", "cat >/dev/null 2>&1 </dev/stdin || true; exit 0");
   fake("sleep", "exit 0");
   fake("jq", "exit 1");
   const r = spawnSync("bash", [SCRIPT, "test-app"], {
