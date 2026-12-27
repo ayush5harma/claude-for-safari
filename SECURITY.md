@@ -39,6 +39,10 @@ refuses another address without `BRIDGE_TOKEN`.
 | `POST /call`, `GET /status` (MCP server, scripts) | No `Origin` and no `Sec-Fetch-Site` | `BRIDGE_TOKEN` if set |
 | `GET /health` | Any | `BRIDGE_TOKEN` if set |
 
+With no token, every endpoint also refuses a `Host` other than `127.0.0.1`,
+`localhost` or `[::1]`, so a web page cannot reach the hub by pointing its own
+name at your machine (DNS rebinding).
+
 The header checks keep web pages from calling tools or starting chats. They do
 not identify the caller. **With no token, which is the default, any local
 program under any user account can read and drive your tabs and run chat turns
