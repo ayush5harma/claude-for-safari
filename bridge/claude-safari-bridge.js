@@ -28,6 +28,8 @@
 //     caller table beside extensionOriginOk.
 //   - /call and /status (the CLI side) require BOTH no Origin and no
 //     Sec-Fetch-Site, which every browser sends and curl/node never do.
+//   - With no token, a request whose Host is not a loopback name is refused,
+//     which is what stops DNS rebinding (see hostOk).
 //   - BRIDGE_PANEL_TOOLS caps what a chat turn may do in the browser, because
 //     a panel turn's prompt contains page text nobody vetted. Default "read".
 
@@ -780,6 +782,19 @@ function runHub() {
   // ABSENCE is what closes /status and /call to a page's no-cors GET, which the
   // Origin check alone let through.
   const cliOriginOk = (req) => !req.headers.origin && !req.headers["sec-fetch-site"];
+  // DNS REBINDING (2026-12-27). A web page can re-point its own host name at
+  // 127.0.0.1, after which the browser treats this hub as the page's own
+  // origin; a same-origin GET carries no Origin, but Host still carries the
+  // page's name. Measured that day: GET /status with "Host: evil.example"
+  // answered 200. So with no token, Host must be a loopback name.
+  //
+  // The rule turns on the TOKEN, not on the bind address: a hosted hub is
+  // reached by its own domain, and one hosted shape binds loopback (Caddy in
+  // front, hosting/setup-bridge-server.sh). Every hosted shape sets a token,
+  // which a rebound page does not have, and a non-loopback bind cannot start
+  // without one.
+  const LOOPBACK_HOST = /^(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/i;
+  const hostOk = (req) => !!TOKEN || LOOPBACK_HOST.test(String(req.headers.host || ""));
   // Bearer gate, on EVERY endpoint when a token is configured. Constant-time
   // compare: an equality that short-circuits leaks the prefix by timing.
   const tokenOk = (req) => {
@@ -950,6 +965,9 @@ function runHub() {
 
   const server = http.createServer(async (req, res) => {
     try {
+      // First, and with an empty body: a refused caller learns nothing. An
+      // Upgrade request lands here too, since nothing listens for "upgrade".
+      if (!hostOk(req)) { res.writeHead(403); return res.end(); }
       if (!tokenOk(req)) return json(res, 401, { error: "unauthorized" });
       // Cheap reachability probe for the panel's hub-settings status line;
       // token-gated like everything, allowed from any origin (it leaks
@@ -1206,6 +1224,17 @@ function runHub() {
 }
 
 // ── MCP mode ──────────────────────────────────────────────────────────────────
+// What `initialize` reports (2026-12-27; it said 0.1.0 whatever was checked
+// out). The one version this repo states is the extension manifest's, which
+// build-app.sh and build-ios.sh read too. A copy of this file on its own (the
+// hosted deploys ship nothing else) has no manifest beside it.
+function serverVersion() {
+  try {
+    const manifest = path.join(__dirname, "..", "extension", "manifest.json");
+    return String(JSON.parse(fs.readFileSync(manifest, "utf8")).version || "unknown");
+  } catch { return "unknown"; }
+}
+
 // The arguments several tools share. A tabId or windowId comes from
 // claude_safari_tabs and pins the call to the profile that listed it; a profile
 // alone targets that profile's active tab; a frame picks one frame of the page.
@@ -1357,7 +1386,7 @@ function runMcp() {
         send({ jsonrpc: "2.0", id, result: {
           protocolVersion: (params && params.protocolVersion) || "2024-11-05",
           capabilities: { tools: {} },
-          serverInfo: { name: "claude-safari", version: "0.1.0" },
+          serverInfo: { name: "claude-safari", version: serverVersion() },
         } });
       } else if (method === "notifications/initialized" || String(method).startsWith("notifications/")) {
         // notifications carry no id and expect no response

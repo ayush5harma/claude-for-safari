@@ -98,7 +98,9 @@ for _ in 1 2 3 4 5 6; do
     echo "hub is UP: $URL"
     echo "Panel gear settings on each device:"
     echo "  Hub URL:  $URL"
-    echo "  Token:    $TOKEN"
+    # Never the value (2026-12-27): this output lands in scrollback, CI logs
+    # and agent transcripts. Name the command that reads it instead.
+    echo "  Token:    the BRIDGE_TOKEN config var; read it with: heroku config:get BRIDGE_TOKEN -a $APP"
     if ! heroku config:get CLAUDE_CODE_OAUTH_TOKEN -a "$APP" 2>/dev/null | grep -q .; then
       echo "STILL NEEDED for chats: claude setup-token, then"
       echo "  heroku config:set CLAUDE_CODE_OAUTH_TOKEN=<token> -a $APP"
