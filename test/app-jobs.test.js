@@ -3013,7 +3013,9 @@ test("a job search shares the long-job slot, times out, and DELETE aborts its fe
   assert.ok(await until(() => jobs.stats().running === 0, 1000), "the slot is free");
   assert.deepEqual(fs.readdirSync(tmpRoot), []);
 
-  const late = jobSetup(t, { jobTimeoutMs: 100 });
+  // A fetch that never answers, so the job cannot finish inside the limit however fast the machine
+  // is: GitHub's Linux runner finished the stubbed job in under 100 ms and the job read "done".
+  const late = jobSetup(t, { jobTimeoutMs: 100, fetchSource: () => new Promise(() => {}) });
   const slow = await finished(late.jobs, jobBody());
   assert.equal(slow.status, "failed");
   assert.equal(slow.error, "timed out after 0.1 s");
