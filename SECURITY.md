@@ -31,15 +31,21 @@ Safari tab text through AppleScript.
 ## Who can call the hub
 
 The hub listens on `127.0.0.1:29170` unless `BRIDGE_BIND` says otherwise, and
-refuses another address without `BRIDGE_TOKEN`.
+refuses another address without `BRIDGE_TOKEN` (an app-only hub,
+`BRIDGE_APP_ONLY=1`, needs `BRIDGE_APP_TOKEN` instead).
 
 | Endpoints | Accepted callers | Authentication |
 | --- | --- | --- |
 | `POST /pull`, `/result`, `/relay`, `/chat` (extension) | No `Origin`, or any `safari-web-extension://` origin | `BRIDGE_TOKEN` if set |
 | `POST /call`, `GET /status` (MCP server, scripts) | No `Origin` and no `Sec-Fetch-Site` | `BRIDGE_TOKEN` if set |
 | `GET /health` | Any | `BRIDGE_TOKEN` if set |
+| `/app/*`, only when `BRIDGE_APP_TOKEN` is set ([app jobs](docs/APP-JOBS.md)) | No `Origin` and no `Sec-Fetch-Site` | `BRIDGE_APP_TOKEN` only |
+| `GET /eider/manifest/<secret>.plist`, only when `EIDER_MANIFEST_SECRET` is set ([hosting](HOSTING.md)) | Any | The secret in the path; no Bearer token |
 
-With no token, every endpoint also refuses a `Host` other than `127.0.0.1`,
+`BRIDGE_APP_TOKEN` opens nothing outside `/app/*`. With `BRIDGE_APP_ONLY=1`
+every other route answers 404 except `GET /health`, which then takes no token.
+
+With no `BRIDGE_TOKEN`, every endpoint also refuses a `Host` other than `127.0.0.1`,
 `localhost` or `[::1]`, so a web page cannot reach the hub by pointing its own
 name at your machine (DNS rebinding).
 
