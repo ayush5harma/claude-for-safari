@@ -96,6 +96,33 @@ test("an app-only hub binds off loopback with the app token alone", async (t) =>
   assert.equal(await status(hub, "/call", { method: "POST", body: "{}" }), 404);
 });
 
+// Sends a Host the hub is not bound to, as a request through a platform's
+// router or a domain name does. fetch() does not let a caller set Host.
+const statusVia = (hub, host, p, headers = {}) => new Promise((resolve, reject) => {
+  const req = require("node:http").request({ host: "127.0.0.1", port: hub.port, path: p, method: "GET",
+    headers: { host, ...headers }, timeout: 5000 }, (res) => { res.resume(); resolve(res.statusCode); });
+  req.on("error", reject);
+  req.end();
+});
+
+test("an app-only hub answers under a domain name, and a hub with no token still refuses one", async (t) => {
+  // Found 2026-12-29: with BRIDGE_APP_TOKEN alone every request under a name
+  // other than loopback got 403, so a hosted app-only hub could not be reached.
+  const hub = await startHub(t, { BRIDGE_APP_ONLY: "1", BRIDGE_BIND: "0.0.0.0", BRIDGE_APP_TOKEN: APP_TOKEN, BRIDGE_TOKEN: undefined });
+  assert.equal(await statusVia(hub, "hub.example.com", "/health"), 200);
+  assert.equal(await statusVia(hub, "hub.example.com", "/app/health", bearer(APP_TOKEN)), 200);
+  assert.equal(await statusVia(hub, "hub.example.com", "/app/health"), 401);
+  assert.equal(await statusVia(hub, "hub.example.com", "/status"), 404);
+
+  // The rebinding guard stays where nothing else guards: no token at all.
+  const open = await startHub(t, { BRIDGE_APP_TOKEN: undefined, BRIDGE_TOKEN: undefined });
+  assert.equal(await statusVia(open, "hub.example.com", "/health"), 403);
+  // And with the app token on a loopback hub that has no bridge token, the
+  // browser routes are still unauthenticated, so the guard stays for them.
+  const mixed = await startHub(t, { BRIDGE_APP_TOKEN: APP_TOKEN, BRIDGE_TOKEN: undefined });
+  assert.equal(await statusVia(mixed, "hub.example.com", "/health"), 403);
+});
+
 test("an app-only hub refuses to start without an app token, or on a value it does not understand", async (t) => {
   const none = await startHub(t, { BRIDGE_APP_ONLY: "1", BRIDGE_TOKEN }, { expectExit: true });
   assert.match(await refused(none), /refusing to start: BRIDGE_APP_ONLY needs BRIDGE_APP_TOKEN/);
