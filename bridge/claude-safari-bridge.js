@@ -844,7 +844,10 @@ function runHub() {
   // which a rebound page does not have, and a non-loopback bind cannot start
   // without one.
   const LOOPBACK_HOST = /^(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/i;
-  const hostOk = (req) => !!TOKEN || LOOPBACK_HOST.test(String(req.headers.host || ""));
+  // An app-only hub passes too: everything it serves is behind the app token
+  // except GET /health, which says only that it is up. Without this a hosted
+  // app-only hub answered 403 under its own domain name (found 2026-12-29).
+  const hostOk = (req) => !!TOKEN || APP_ONLY || LOOPBACK_HOST.test(String(req.headers.host || ""));
   // Bearer gate, on EVERY endpoint when a token is configured. Constant-time
   // compare: an equality that short-circuits leaks the prefix by timing.
   const bearerIs = (req, secret) => {
