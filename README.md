@@ -27,6 +27,9 @@ hub through a stdio MCP server; panel messages run the `claude` or `codex` CLI.
   [Settings](docs/images/settings.png). Safari's rendering engine is unchanged.
 - **`claude-tab`** sends the current tab's text to a new Claude session from the
   terminal, without the extension.
+- **App jobs** (optional, off unless `BRIDGE_APP_TOKEN` is set): the hub runs
+  typed jobs for a native companion app, which is not part of this repository,
+  under a token of its own. See [App jobs](docs/APP-JOBS.md).
 
 ## Requirements
 
@@ -131,6 +134,7 @@ pkill -f 'claude-safari-bridge.js --serve'   # a hub an MCP session started
 [Reference](docs/REFERENCE.md) (signing, iOS, build inputs,
 [troubleshooting](docs/REFERENCE.md#troubleshooting)) ·
 [Architecture](docs/ARCHITECTURE.md) · [Remote hosting](HOSTING.md) ·
+[App jobs](docs/APP-JOBS.md) ·
 [Apple Safari MCP comparison, September 2026](SAFARI-MCP-EVALUATION.md) ·
 [Contributing](CONTRIBUTING.md) · [Code of conduct](CODE_OF_CONDUCT.md) ·
 [Security reports](SECURITY.md)

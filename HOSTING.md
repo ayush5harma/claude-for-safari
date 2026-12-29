@@ -298,7 +298,9 @@ id with `heroku authorizations` and run `heroku authorizations:revoke <id>`.
 ## Security model, restated for the exposed case
 
 - No token, no service: the bridge exits rather than listen off-loopback
-  unauthenticated, and 401s every request without the exact Bearer token.
+  unauthenticated, and 401s every request without the exact Bearer token. The
+  exceptions are the optional Eider manifest route above and `GET /health` on an
+  app-only hub, which listens with `BRIDGE_APP_TOKEN` alone.
 - TLS comes from the fronting layer (Heroku router, Caddy); the hub itself
   stays plain HTTP behind it.
 - Rotation is two edits: new token on the server env, new token in each
