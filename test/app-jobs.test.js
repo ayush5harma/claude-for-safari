@@ -2998,7 +2998,7 @@ test("a plan that cannot answer fails the job; an answer that misses the schema 
   assert.match(stub.calls().at(-1).stdin, /leads: expected array, got string/);
 });
 
-test("a job search shares the long-job slot, times out, and DELETE aborts its fetch", async (t) => {
+test("a job search shares the long-job slot, and DELETE aborts its fetch", async (t) => {
   const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), "claude-safari-appjobs-root-"));
   t.after(() => fs.rmSync(tmpRoot, { recursive: true, force: true }));
   let signal = null;
@@ -3012,13 +3012,33 @@ test("a job search shares the long-job slot, times out, and DELETE aborts its fe
   assert.equal(signal.aborted, true);
   assert.ok(await until(() => jobs.stats().running === 0, 1000), "the slot is free");
   assert.deepEqual(fs.readdirSync(tmpRoot), []);
+});
 
-  // A fetch that never answers, so the job cannot finish inside the limit however fast the machine
-  // is: GitHub's Linux runner finished the stubbed job in under 100 ms and the job read "done".
-  const late = jobSetup(t, { jobTimeoutMs: 100, fetchSource: () => new Promise(() => {}) });
-  const slow = await finished(late.jobs, jobBody());
-  assert.equal(slow.status, "failed");
-  assert.equal(slow.error, "timed out after 0.1 s");
+test("a job search whose limit runs out during a fetch fails, though the timer fired before the clock got there", async (t) => {
+  // Node can fire a timer before Date.now() reaches the time it was set for. Here the fetch never
+  // answers and the clock stops 5 ms short of the job's deadline, so that is what every run sees.
+  // Until 29 Dec 2026 this used a real 100 ms limit: on a Mac the plan run alone took longer, so
+  // the fetch was never reached, and on the GitHub Linux runner the job read "done".
+  const realNow = Date.now.bind(Date);
+  let stopped = null;
+  t.mock.method(Date, "now", () => stopped ?? realNow());
+  const { jobs } = jobSetup(t, { jobTimeoutMs: 20000,
+    fetchSource: (url, o) => { stopped = o.deadline - 5; return new Promise(() => {}); } });
+  const id = jobs.submit(jobBody()).body.jobId;
+  // Counted in turns, not with until(): that reads the clock stopped above.
+  let slow = jobs.get(id);
+  for (let i = 0; i < 1500 && !slow.finishedAt; i++) { await sleep(20); slow = jobs.get(id); }
+  assert.notEqual(stopped, null, "the job reached its fetch");
+  assert.equal(slow.status, "failed", JSON.stringify(slow.result));
+  assert.equal(slow.error, "timed out after 20 s");
+});
+
+test("a job search whose fetch phase runs out with job time left still finishes, saying the page was not read", async (t) => {
+  const { jobs } = jobSetup(t, { jobFetchMs: 100, fetchSource: () => new Promise(() => {}) });
+  const slow = await finished(jobs, jobBody());
+  assert.equal(slow.status, "done", slow.error);
+  assert.deepEqual(slow.result.pagesRead, []);
+  assert.ok(slow.result.remarks.includes("1 of 1 page(s) could not be read."), slow.result.remarks.join("; "));
 });
 
 test("a feed becomes one line per posting, the most relevant first, cut between postings", () => {

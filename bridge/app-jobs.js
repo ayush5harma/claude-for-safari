@@ -1163,6 +1163,11 @@ const browserCanFix = (e) => !!e && (e.kind === "no-text" || e.kind === "reset" 
 // its release after its last call). isCancelled is polled because a job's
 // cancellation is a flag that DELETE sets.
 const CANCEL_POLL_MS = 100;
+// A timer can fire before Date.now() reaches the time it was set for (29 Dec
+// 2026: 1 ms early in a few of 400 runs on a Mac, Node 22 and 24), so right
+// after a timeout the clock can still show time left. With this little left the
+// time is up.
+const TIMER_SLACK_MS = 50;
 function within(promise, deadline, isCancelled = () => false) {
   return new Promise((resolve, reject) => {
     let timer = null, poll = null;
@@ -2731,7 +2736,7 @@ function createAppJobs(opts = {}) {
         answer = await extract(job, { args: jobSearchArgs(input.model, ok.length), stdin, cwd: dir, shape: JOB_ANSWER_SHAPE, deadline,
           limitMs: cfg.jobTimeoutMs });
       } else {
-        if (Date.now() >= deadline) throw new JobError("timeout", "timed out after " + cfg.jobTimeoutMs / 1000 + " s");
+        if (deadline - Date.now() < TIMER_SLACK_MS) throw new JobError("timeout", "timed out after " + cfg.jobTimeoutMs / 1000 + " s");
         notes.push("No page of postings was read, so nothing was searched.");
       }
       const pinned = pinSearch(answer, ok, jobAllow, input);
